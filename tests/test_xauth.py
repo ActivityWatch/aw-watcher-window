@@ -292,6 +292,44 @@ def test_install_routes_python_xlib_auth_through_compat_matcher(
     assert unix_connect.new_get_auth(None, ":0", "unix", None, 0) == (MIT, COOKIE)
 
 
+class _LoopbackSocket:
+    def getpeername(self):
+        return ("127.0.0.1", 6010)
+
+
+def test_localhost_display_prefers_exact_local_record_over_wildcard(
+    tmp_path, monkeypatch, restore_xauthority
+):
+    # DISPLAY=localhost:10 (ssh forwarding): python-xlib retries a loopback miss
+    # as FamilyLocal + hostname. A wildcard record must not pre-empt that retry.
+    path = write_auth(
+        tmp_path,
+        record(LOCAL, HOST, b"10", MIT, COOKIE),
+        record(WILD, STALE_HOST, b"", MIT, OTHER_COOKIE),
+    )
+    monkeypatch.setenv("XAUTHORITY", path)
+    monkeypatch.setattr(
+        unix_connect.socket, "gethostname", lambda: HOST.decode(), raising=True
+    )
+    xauth.install()
+    assert unix_connect.new_get_auth(_LoopbackSocket(), "", "tcp", "", 10) == (
+        MIT,
+        COOKIE,
+    )
+
+
+def test_localhost_display_still_falls_back_to_wildcard(
+    tmp_path, monkeypatch, restore_xauthority
+):
+    path = write_auth(tmp_path, record(WILD, STALE_HOST, b"", MIT, COOKIE))
+    monkeypatch.setenv("XAUTHORITY", path)
+    xauth.install()
+    assert unix_connect.new_get_auth(_LoopbackSocket(), "", "tcp", "", 10) == (
+        MIT,
+        COOKIE,
+    )
+
+
 def test_install_is_idempotent(restore_xauthority):
     xauth.install()
     xauth.install()

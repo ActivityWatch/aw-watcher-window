@@ -22,6 +22,8 @@ from Xlib import xauth as xlib_xauth
 
 # Xauth.h FamilyWild. python-xlib 0.31 does not export it.
 FAMILY_WILD = 0xFFFF
+# The address unix_connect uses for DISPLAY=localhost:N before its retry.
+LOOPBACK = b"\x7f\x00\x00\x01"
 
 
 class CompatXauthority(xlib_xauth.Xauthority):
@@ -30,7 +32,12 @@ class CompatXauthority(xlib_xauth.Xauthority):
             # Exact matches always win, so existing setups behave as before.
             return super().get_best_auth(family, address, dispno, types)
         except error.XNoAuthError:
-            pass
+            # For DISPLAY=localhost:N, unix_connect retries this miss as
+            # FamilyLocal with the hostname (ssh X forwarding). Defer the
+            # fallbacks to that retry, so an exact FamilyLocal record still
+            # wins over a wildcard record.
+            if family == xlib_xauth.FamilyInternet and address == LOOPBACK:
+                raise
 
         num = str(dispno).encode()
         fallbacks = (
