@@ -318,6 +318,26 @@ def test_localhost_display_prefers_exact_local_record_over_wildcard(
     )
 
 
+@pytest.mark.parametrize("local_first", [True, False])
+def test_localhost_display_prefers_exact_local_over_empty_number_internet(
+    tmp_path, monkeypatch, restore_xauthority, local_first
+):
+    records = [
+        record(LOCAL, HOST, b"10", MIT, COOKIE),
+        record(xlib_xauth.FamilyInternet, xauth.LOOPBACK, b"", MIT, OTHER_COOKIE),
+    ]
+    path = write_auth(tmp_path, *(records if local_first else records[::-1]))
+    monkeypatch.setenv("XAUTHORITY", path)
+    monkeypatch.setattr(
+        unix_connect.socket, "gethostname", lambda: HOST.decode(), raising=True
+    )
+    xauth.install()
+    assert unix_connect.new_get_auth(_LoopbackSocket(), "", "tcp", "", 10) == (
+        MIT,
+        COOKIE,
+    )
+
+
 def test_localhost_display_keeps_address_specific_empty_number_cookie(
     tmp_path, monkeypatch, restore_xauthority
 ):

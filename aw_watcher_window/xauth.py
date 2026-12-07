@@ -17,6 +17,8 @@ families and addresses are still required to match exactly. The installed
 matcher is process-wide, so call install() before the first Display().
 """
 
+import socket
+
 from Xlib import error
 from Xlib import xauth as xlib_xauth
 
@@ -43,11 +45,16 @@ class CompatXauthority(xlib_xauth.Xauthority):
             lambda efam, eaddr, enum: efam == FAMILY_WILD and enum == b"",
         )
         # For DISPLAY=localhost:N, unix_connect retries a loopback miss as
-        # FamilyLocal with the hostname (ssh X forwarding). Defer only the
-        # wildcard tiers so they cannot pre-empt an exact FamilyLocal record.
-        # Keep the address-specific empty-number tier: the retry cannot match
-        # a FamilyInternet record, so skipping it would lose a valid cookie.
+        # FamilyLocal with the hostname (ssh X forwarding). Check that exact
+        # record before any fallback, without losing an Internet-only cookie
+        # with an empty display number. Leave wildcard tiers to the retry.
         if family == xlib_xauth.FamilyInternet and address == LOOPBACK:
+            try:
+                return super().get_best_auth(
+                    xlib_xauth.FamilyLocal, socket.gethostname().encode(), dispno, types
+                )
+            except error.XNoAuthError:
+                pass
             fallbacks = fallbacks[:1]
         for t in types:
             for matches in fallbacks:
