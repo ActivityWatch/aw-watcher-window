@@ -318,6 +318,21 @@ def test_localhost_display_prefers_exact_local_record_over_wildcard(
     )
 
 
+def test_localhost_display_keeps_address_specific_empty_number_cookie(
+    tmp_path, monkeypatch, restore_xauthority
+):
+    path = write_auth(
+        tmp_path,
+        record(xlib_xauth.FamilyInternet, xauth.LOOPBACK, b"", MIT, COOKIE),
+    )
+    monkeypatch.setenv("XAUTHORITY", path)
+    xauth.install()
+    assert unix_connect.new_get_auth(_LoopbackSocket(), "", "tcp", "", 10) == (
+        MIT,
+        COOKIE,
+    )
+
+
 def test_localhost_display_still_falls_back_to_wildcard(
     tmp_path, monkeypatch, restore_xauthority
 ):

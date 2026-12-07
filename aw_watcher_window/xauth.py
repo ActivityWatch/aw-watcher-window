@@ -32,12 +32,7 @@ class CompatXauthority(xlib_xauth.Xauthority):
             # Exact matches always win, so existing setups behave as before.
             return super().get_best_auth(family, address, dispno, types)
         except error.XNoAuthError:
-            # For DISPLAY=localhost:N, unix_connect retries this miss as
-            # FamilyLocal with the hostname (ssh X forwarding). Defer the
-            # fallbacks to that retry, so an exact FamilyLocal record still
-            # wins over a wildcard record.
-            if family == xlib_xauth.FamilyInternet and address == LOOPBACK:
-                raise
+            pass
 
         num = str(dispno).encode()
         fallbacks = (
@@ -47,6 +42,13 @@ class CompatXauthority(xlib_xauth.Xauthority):
             lambda efam, eaddr, enum: efam == FAMILY_WILD and enum == num,
             lambda efam, eaddr, enum: efam == FAMILY_WILD and enum == b"",
         )
+        # For DISPLAY=localhost:N, unix_connect retries a loopback miss as
+        # FamilyLocal with the hostname (ssh X forwarding). Defer only the
+        # wildcard tiers so they cannot pre-empt an exact FamilyLocal record.
+        # Keep the address-specific empty-number tier: the retry cannot match
+        # a FamilyInternet record, so skipping it would lose a valid cookie.
+        if family == xlib_xauth.FamilyInternet and address == LOOPBACK:
+            fallbacks = fallbacks[:1]
         for t in types:
             for matches in fallbacks:
                 found = [
