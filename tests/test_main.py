@@ -351,6 +351,36 @@ def test_heartbeat_loop_sends_heartbeat_for_logged_app(monkeypatch):
     assert pulsetimes == [main_module.compute_pulsetime(1.0)]
 
 
+@pytest.mark.parametrize("title_data", [{"title": None}, {}], ids=["null", "absent"])
+@pytest.mark.parametrize(
+    ("filters", "expected_titles"),
+    [
+        ({"exclude_titles": [re.compile("private")]}, ["", "excluded", "Docs"]),
+        (
+            {"research_category_map": {"docs": "Documentation"}},
+            ["excluded", "excluded", "Documentation"],
+        ),
+    ],
+    ids=["title-exclusions", "research-mode"],
+)
+def test_heartbeat_loop_handles_missing_window_title(
+    monkeypatch, title_data, filters, expected_titles
+):
+    heartbeats, _ = _run_heartbeat_loop(
+        monkeypatch,
+        [
+            {"app": "Chrome", **title_data},
+            {"app": "Chrome", "title": "private", "url": "https://example.com"},
+            {"app": "Chrome", "title": "Docs"},
+        ],
+        **filters,
+    )
+
+    assert [heartbeat.data for heartbeat in heartbeats] == [
+        {"app": "Chrome", "title": title} for title in expected_titles
+    ]
+
+
 def test_heartbeat_loop_excluded_app_between_allowed_windows(monkeypatch):
     """An excluded app flanked by allowed windows never reaches the client.
 
