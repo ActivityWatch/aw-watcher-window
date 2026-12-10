@@ -47,5 +47,7 @@ def test_focus_events_schedule_settle_rereads():
     assert "scheduleSettleReads()" in focus
     settle = SOURCE.split("func scheduleSettleReads()", 1)[1].split("  func reconcileCurrentForegroundApp", 1)[0]
     assert "settleGeneration" in settle and "focusSettleDelays" in settle
-    # the re-read must not schedule itself again
-    assert "scheduleSettleReads" not in SOURCE.split("func reconcileForegroundApp(", 1)[1].split("func tearDownObserver", 1)[0]
+    # Only the two external focus callbacks may schedule re-reads. Checking
+    # every call site also covers refresh/update/emit on the settle path.
+    assert SOURCE.count("scheduleSettleReads()") == 3  # declaration + two calls
+
