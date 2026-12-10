@@ -491,10 +491,12 @@ final class HeartbeatSender: @unchecked Sendable {
     lock.lock()
     defer { lock.unlock() }
 
-    // if you resize a window a ton of events (subsecond) will be fired
-    // we enforce a 1s minimum gap between events to avoid this
-    if let last = lastEnqueued, heartbeat.timestamp.timeIntervalSince(last.timestamp) <= 0.5 {
-      debug("skipping heartbeat, last heartbeat was sent 1s ago")
+    // Resize/focus notifications can repeat the same data within a fraction
+    // of a second. Throttle only duplicates: a settle read or title change
+    // must correct the recorded window even inside that interval (#183).
+    if let last = lastEnqueued, last.data == heartbeat.data,
+       heartbeat.timestamp.timeIntervalSince(last.timestamp) <= 0.5 {
+      debug("skipping identical heartbeat within 0.5s of the last queued heartbeat")
       return
     }
     lastEnqueued = heartbeat
