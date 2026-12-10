@@ -645,6 +645,8 @@ class MainThing {
   var oldWindow: AXUIElement?
   var titleNotificationRegistered = false
   var pollingTimer: Timer?
+  // Bumped on every focus event; settle re-reads from an older event are dropped.
+  var settleGeneration = 0
 
   var trackedPID: pid_t? {
     return foregroundApplication?.processIdentifier
@@ -727,6 +729,22 @@ class MainThing {
     } else {
       log("Activation notification lacked a live application; falling back to current foreground app")
       reconcileCurrentForegroundApp(source: "activation-fallback")
+    }
+    scheduleSettleReads()
+  }
+
+  // Re-read the foreground window shortly after a focus event, because the
+  // first read can still see the previous window or fail to read AX at all
+  // (ActivityWatch/aw-watcher-window#183). A newer focus event supersedes the
+  // pending re-reads of an older one.
+  func scheduleSettleReads() {
+    settleGeneration += 1
+    let generation = settleGeneration
+    for delay in focusSettleDelays {
+      DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+        guard let self = self, self.settleGeneration == generation else { return }
+        self.reconcileCurrentForegroundApp(source: "settle")
+      }
     }
   }
 
@@ -921,6 +939,7 @@ class MainThing {
 
     if notification == kAXFocusedWindowChangedNotification as CFString {
       refreshFocusedWindow(for: application)
+      scheduleSettleReads()
     } else if notification == kAXTitleChangedNotification as CFString {
       // Title notifications are registered on one window at a time. A queued
       // callback from the previous window of this PID still matches the

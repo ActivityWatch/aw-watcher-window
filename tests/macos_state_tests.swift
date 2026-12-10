@@ -115,6 +115,11 @@ struct MacOSStateTests {
         == BrowserFallbackHeartbeat(app: "Safari", title: "", url: nil),
       "Safari context failure must keep app identity and drop AX title/URL"
     )
+    expect(
+      !focusSettleDelays.isEmpty && focusSettleDelays == focusSettleDelays.sorted()
+        && focusSettleDelays.allSatisfy { $0 > 0 && $0 < 10 },
+      "settle re-reads must be ascending and land before the 10 s poll"
+    )
     print("macOS foreground state tests passed")
   }
 }

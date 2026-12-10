@@ -27,3 +27,18 @@ def test_heartbeat_delivery_still_uses_master_queue():
     assert "final class HeartbeatSender" in SOURCE
     assert "var oldHeartbeat" not in SOURCE
     assert "try await createBucket()" in SOURCE
+
+
+def test_focus_events_schedule_settle_rereads():
+    """Both the activation and the focused-window callbacks must re-read the
+    foreground window shortly after, not only on the 10 s poll (#183)."""
+    activation = SOURCE.split("@objc func focusedAppChanged(", 1)[1].split("  func scheduleSettleReads", 1)[0]
+    assert "scheduleSettleReads()" in activation
+    focus = SOURCE.split("if notification == kAXFocusedWindowChangedNotification as CFString {", 1)[1]
+    focus = focus.split("} else if", 1)[0]
+    assert "refreshFocusedWindow(for: application)" in focus
+    assert "scheduleSettleReads()" in focus
+    settle = SOURCE.split("func scheduleSettleReads()", 1)[1].split("  func reconcileCurrentForegroundApp", 1)[0]
+    assert "settleGeneration" in settle and "focusSettleDelays" in settle
+    # the re-read must not schedule itself again
+    assert "scheduleSettleReads" not in SOURCE.split("func reconcileForegroundApp(", 1)[1].split("func tearDownObserver", 1)[0]
