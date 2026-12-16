@@ -465,9 +465,12 @@ def transform_window(
         if pattern.search(current_window.get("app", "")):
             return None
 
-    # Remember the title before privacy redaction can hide a match. Do not
-    # alter it yet: drop rules must still see the original value.
-    original_title = current_window.get("title", "")
+    # Treat an unavailable title like the empty title some backends return.
+    # Keep the original title for exclusion checks after privacy redaction.
+    original_title = current_window.get("title")
+    if not isinstance(original_title, str):
+        original_title = ""
+        current_window = {**current_window, "title": original_title}
 
     # Privacy filter runs next — sensitive events never reach other transforms
     if privacy_filter_rules:
