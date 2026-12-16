@@ -66,3 +66,14 @@ func shouldAttemptTitleNotificationRegistration(
 func browserHeartbeatAfterContextFailure(app: String) -> BrowserFallbackHeartbeat {
   return BrowserFallbackHeartbeat(app: app, title: "", url: nil)
 }
+
+/// Resizing a window fires a burst of sub-second heartbeats with the same
+/// data; those are throttled. A heartbeat whose app, title or URL changed is
+/// never throttled: dropping it would credit the new window to the previous
+/// one until the next 10 s poll.
+func heartbeatIsThrottled(secondsSinceLast: TimeInterval?, dataUnchanged: Bool) -> Bool {
+  guard let secondsSinceLast = secondsSinceLast else {
+    return false
+  }
+  return dataUnchanged && secondsSinceLast <= 0.5
+}
