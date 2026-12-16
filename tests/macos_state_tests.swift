@@ -131,6 +131,11 @@ struct MacOSStateTests {
       !heartbeatIsThrottled(secondsSinceLast: nil, dataUnchanged: false),
       "the first heartbeat must be sent"
     )
+    expect(
+      !focusSettleDelays.isEmpty && focusSettleDelays == focusSettleDelays.sorted()
+        && focusSettleDelays.allSatisfy { $0 > 0 && $0 < 10 },
+      "settle re-reads must be ascending and land before the 10 s poll"
+    )
     print("macOS foreground state tests passed")
   }
 }
