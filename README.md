@@ -37,7 +37,7 @@ Add `[[aw-watcher-window.privacy_filter]]` entries to your config file
 (`~/.config/activitywatch/aw-watcher-window/aw-watcher-window.toml`):
 
 ```toml
-# Drop events from private-browsing windows entirely
+# Drop events whose title contains "private browsing" or "incognito"
 [[aw-watcher-window.privacy_filter]]
 pattern = "(?i)private browsing|incognito"
 action  = "drop"
@@ -62,6 +62,8 @@ Rule fields:
 - `replacement` — string to use when redacting; defaults to `"excluded"`
 
 Rules are applied in order. A `"drop"` rule exits immediately — subsequent rules are not evaluated for that event.
+
+The first rule does not match Chrome, Chromium or Brave incognito windows under `--strategy jxa`. There the watcher sends those windows with an empty title and no URL, keeping the app name and `incognito = true`. A rule cannot drop them by the `incognito` field, because rules only match text. Nor does the first rule cover Safari private windows under `jxa`: the watcher cannot detect them and sends their page title and URL.
 
 > **macOS note**: The default `swift` strategy sends heartbeats from a separate binary and cannot apply these rules. If `privacy_filter` is configured, the watcher **refuses to start** under `--strategy swift` so titles are not leaked. Use `--strategy jxa` or `--strategy applescript` on macOS.
 
