@@ -34,3 +34,21 @@ def test_enqueue_throttles_only_unchanged_heartbeats():
     enqueue = enqueue.split("  func dropForExclusion", 1)[0]
     assert "heartbeatIsThrottled(" in enqueue
     assert "dataUnchanged: lastEnqueued?.data == heartbeat.data" in enqueue
+
+
+def test_chrome_context_is_read_through_one_window_id():
+    emit = SOURCE.split("  func emitHeartbeat(", 1)[1].split("  deinit", 1)[0]
+    chrome = emit.split("if CHROME_BROWSERS.contains", 1)[1]
+    chrome = chrome.split('} else if applicationName == "Safari"', 1)[0]
+    lookup, failure = chrome.split("} else {\n        // ScriptingBridge", 1)
+
+    # "window 1" is looked up anew on every read, so an incognito window can
+    # take its place after `mode` was read from a normal one.
+    assert "windows().first" not in lookup
+    # The id was an integer before Chromium 113; only this read handles both types.
+    assert 'let windowID = firstWindow.value(forKey: "id")' in lookup
+    pinned = lookup.index("windows.object(withID: windowID)")
+    assert pinned < lookup.index("frontWindow.mode") < lookup.index("activeTab.URL")
+    # A window that closed after being pinned has no mode; that is not "normal".
+    assert "!mode.isEmpty" in lookup
+    assert "browserHeartbeatAfterContextFailure(app: applicationName)" in failure

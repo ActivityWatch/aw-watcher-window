@@ -14,7 +14,7 @@ import ScriptingBridge
 extension SBObject: ChromeWindow, ChromeTab {}
 
 @objc protocol ChromeProtocol {
-  @objc optional func windows() -> [ChromeWindow]
+  @objc optional func windows() -> SBElementArray
 }
 
 extension SBApplication: ChromeProtocol {}
@@ -974,10 +974,17 @@ class MainThing {
         return
       }
       if let chromeObject = SBApplication.init(processIdentifier: application.processIdentifier) as? ChromeProtocol,
-         let windows = chromeObject.windows,
-         let frontWindow = windows().first,
+         let windows = chromeObject.windows?(),
+         let firstWindow = windows.firstObject as? SBObject,
+         // firstObject is "window 1", which is looked up anew on every read and may
+         // be another window by then. Read everything through one window's id.
+         // The id is text, but was an integer before Chromium 113: a declared
+         // object return type crashes on those, value(forKey:) handles both.
+         let windowID = firstWindow.value(forKey: "id"),
+         let frontWindow = windows.object(withID: windowID) as? ChromeWindow,
+         let mode = frontWindow.mode, !mode.isEmpty,
          let activeTab = frontWindow.activeTab {
-        if frontWindow.mode == "incognito" {
+        if mode == "incognito" {
           data = NetworkMessage(app: "", title: "")
         } else {
           data.url = activeTab.URL
