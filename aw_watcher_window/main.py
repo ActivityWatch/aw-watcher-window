@@ -245,7 +245,7 @@ def main():
                 print("KeyboardInterrupt")
                 kill_process(p.pid)
         else:
-            heartbeat_loop(
+            status = heartbeat_loop(
                 client,
                 bucket_id,
                 poll_time=args.poll_time,
@@ -265,6 +265,8 @@ def main():
                 research_app_category_map=research_app_category_map,
                 privacy_filter_rules=privacy_filter_rules,
             )
+            if status:
+                sys.exit(status)
 
 
 def heartbeat_loop(
@@ -278,7 +280,14 @@ def heartbeat_loop(
     research_category_map=None,
     research_app_category_map=None,
     privacy_filter_rules=None,
-):
+) -> int:
+    """
+    Poll the active window until something ends the loop.
+
+    Returns the exit status for the process: 0 when the parent process is gone,
+    1 after an error. aw-qt restarts a module that exits with an error, but takes
+    status 0 for an intentional stop and leaves it off.
+    """
     # State for X display-connection error backoff (Linux only).
     _xconn_error_logged = False
     _xconn_backoff = poll_time  # grows exponentially up to 60s on repeated failures
@@ -315,9 +324,9 @@ def heartbeat_loop(
             except OSError:
                 # Logging itself can raise OSError when stdout is closed
                 # (e.g. [Errno 5] Input/output error on a closed pipe).
-                # Swallow it so we still reach the break below.
+                # Swallow it so we still reach the return below.
                 pass
-            break
+            return 1
         except Exception as exc:
             # Check for X display connection / authorisation failures before
             # falling through to the generic "log full traceback" path.
@@ -380,7 +389,7 @@ def heartbeat_loop(
                         )
                 _error_repeats += 1
             except OSError:
-                break
+                return 1
             # Back off on *sustained* failures (2+ consecutive errors) up to
             # 60s between polls.  Skipping backoff on the very first error
             # avoids adding extra delay for transient glitches, which could
@@ -446,6 +455,8 @@ def heartbeat_loop(
                 )
 
         sleep(poll_time)
+
+    return 0
 
 
 def transform_window(
