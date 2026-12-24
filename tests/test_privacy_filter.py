@@ -258,7 +258,7 @@ def test_compile_rewrite_rule():
 def test_documented_rewrite_rules(source, title, expected):
     # Load the actual examples so regex copies in tests cannot mask doc drift.
     if source == "readme":
-        text = (Path(__file__).resolve().parents[1] / "README.md").read_text()
+        text = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
         example = text.split("# Rewrite only Firefox titles", 1)[1].split("```", 1)[0]
     else:
         text = privacy_filter.__doc__
