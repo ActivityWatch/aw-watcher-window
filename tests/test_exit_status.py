@@ -63,6 +63,21 @@ def test_error_that_ends_the_watcher_is_reported_as_failure(
     assert exit_info.value.code == 1
 
 
+def test_failure_to_log_an_error_is_reported_as_failure(run_main, monkeypatch):
+    """Logging an ordinary error fails when the output has been closed."""
+    monkeypatch.setattr(
+        main_module, "get_current_window", mock.Mock(side_effect=RuntimeError("x"))
+    )
+    log = mock.Mock(side_effect=OSError(errno.EIO, "Input/output error"))
+    monkeypatch.setattr(main_module.logger, "exception", log)
+
+    with pytest.raises(SystemExit) as exit_info:
+        run_main()
+
+    log.assert_called_once()
+    assert exit_info.value.code == 1
+
+
 def test_stopping_with_the_parent_process_is_not_a_failure(run_main, monkeypatch):
     monkeypatch.setattr(main_module.os, "getppid", lambda: 1)
 
