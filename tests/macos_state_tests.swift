@@ -115,6 +115,23 @@ struct MacOSStateTests {
         == BrowserFallbackHeartbeat(app: "Safari", title: "", url: nil),
       "Safari context failure must keep app identity and drop AX title/URL"
     )
+    expect(
+      heartbeatIsThrottled(secondsSinceLast: 0.2, dataUnchanged: true),
+      "an unchanged heartbeat within 0.5s (window resize burst) must be throttled"
+    )
+    expect(
+      !heartbeatIsThrottled(secondsSinceLast: 0.2, dataUnchanged: false),
+      "a window or title change within 0.5s of the last heartbeat must not be dropped"
+    )
+    expect(
+      !heartbeatIsThrottled(secondsSinceLast: 0.6, dataUnchanged: true),
+      "an unchanged heartbeat after 0.5s must be sent"
+    )
+    expect(
+      !heartbeatIsThrottled(secondsSinceLast: nil, dataUnchanged: false),
+      "the first heartbeat must be sent"
+    )
+
     expect(isZoomMeetingWindow(identifier: "zm.meeting.window.main"), "the meeting window must be recognised")
     expect(!isZoomMeetingWindow(identifier: nil), "a window without an identifier is not the meeting window")
     expect(!isZoomMeetingWindow(identifier: "zm.main.window"), "other Zoom windows are not the meeting window")

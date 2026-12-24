@@ -30,6 +30,13 @@ def test_heartbeat_delivery_still_uses_master_queue():
     assert "try await createBucket()" in SOURCE
 
 
+def test_enqueue_throttles_only_unchanged_heartbeats():
+    enqueue = SOURCE.split("  func enqueue(_ heartbeat: Heartbeat)", 1)[1]
+    enqueue = enqueue.split("  func dropForExclusion", 1)[0]
+    assert "heartbeatIsThrottled(" in enqueue
+    assert "dataUnchanged: lastEnqueued?.data == heartbeat.data" in enqueue
+
+
 def _emit_heartbeat_source():
     return SOURCE.split("  func emitHeartbeat(", 1)[1].split("  deinit", 1)[0]
 

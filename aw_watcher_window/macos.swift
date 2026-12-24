@@ -491,10 +491,13 @@ final class HeartbeatSender: @unchecked Sendable {
     lock.lock()
     defer { lock.unlock() }
 
-    // if you resize a window a ton of events (subsecond) will be fired
-    // we enforce a 1s minimum gap between events to avoid this
-    if let last = lastEnqueued, heartbeat.timestamp.timeIntervalSince(last.timestamp) <= 0.5 {
-      debug("skipping heartbeat, last heartbeat was sent 1s ago")
+    // Resizing a window fires a burst of sub-second events with unchanged
+    // data; skip those. A changed window or title always goes through.
+    if heartbeatIsThrottled(
+      secondsSinceLast: lastEnqueued.map { heartbeat.timestamp.timeIntervalSince($0.timestamp) },
+      dataUnchanged: lastEnqueued?.data == heartbeat.data
+    ) {
+      debug("skipping heartbeat, unchanged and within 0.5s of the last one")
       return
     }
     lastEnqueued = heartbeat
