@@ -57,7 +57,7 @@ action  = "drop"
 # Rewrite only Firefox titles: strip the browser suffix and trailing unread
 # counters, then leading counters; preserve numbers in the middle of a title
 [[aw-watcher-window.privacy_filter]]
-pattern     = "(\\s*\\(\\d+\\+?\\)|\\s*- Mozilla Firefox)+$"
+pattern     = "(\\s*\\(\\d+\\+?\\)|\\s*[-—] Mozilla Firefox)+$"
 action      = "rewrite"
 replacement = ""
 app         = "firefox"    # optional; restricts the rule to one application

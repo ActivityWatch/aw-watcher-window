@@ -251,6 +251,7 @@ def test_compile_rewrite_rule():
         ("(3) Inbox - Mozilla Firefox", "Inbox"),
         ("(3+) Inbox (12) - Mozilla Firefox", "Inbox"),
         ("Inbox - Mozilla Firefox", "Inbox"),
+        ("(3) Inbox — Mozilla Firefox", "Inbox"),  # the long dash of today's Firefox
         ("Chapter (3) notes - Mozilla Firefox", "Chapter (3) notes"),
     ],
 )
