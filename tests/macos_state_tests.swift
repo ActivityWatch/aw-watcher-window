@@ -9,6 +9,55 @@ struct MacOSStateTests {
     }
   }
 
+  /// Delivers everything left, as "item" or "item|gap".
+  static func deliver(_ queue: inout HeartbeatQueue<String>) -> [String] {
+    var sent: [String] = []
+    while let entry = queue.next() {
+      sent.append(entry.breakBefore ? "\(entry.item)|gap" : entry.item)
+      queue.accepted()
+    }
+    return sent
+  }
+
+  static func testHeartbeatQueue() {
+    var queue = HeartbeatQueue<String>(limit: 10)
+    queue.append("a")
+    queue.append("b")
+    queue.breakMerge()
+    queue.append("c")
+    queue.append("d")
+    expect(
+      deliver(&queue) == ["a", "b", "c|gap", "d"],
+      "heartbeats from before an exclusion are all delivered, and the first one after it starts a new event"
+    )
+
+    queue = HeartbeatQueue<String>(limit: 10)
+    queue.append("a")
+    expect(queue.next()?.breakBefore == false, "an older heartbeat in flight has no gap")
+    queue.breakMerge()
+    queue.append("b")
+    expect(queue.next()?.breakBefore == false, "a retry of an older heartbeat must not take the gap")
+    queue.accepted()
+    expect(queue.next()?.breakBefore == true, "the first attempt after an exclusion leaves a gap")
+    expect(queue.next()?.breakBefore == true, "a failed attempt must keep the gap for the retry")
+
+    queue = HeartbeatQueue<String>(limit: 2)
+    queue.breakMerge()
+    queue.append("a")
+    queue.append("b")
+    expect(queue.append("c"), "a full queue reports the dropped heartbeat")
+    expect(
+      deliver(&queue) == ["b|gap", "c"],
+      "the gap passes to the next heartbeat when the queue limit drops its owner"
+    )
+
+    queue = HeartbeatQueue<String>(limit: 1)
+    queue.breakMerge()
+    queue.append("a")
+    queue.append("b")
+    expect(deliver(&queue) == ["b|gap"], "the gap passes to the new heartbeat when nothing else is pending")
+  }
+
   static func main() {
     expect(
       foregroundReconciliationAction(trackedPID: 100, observerAvailable: true, candidatePID: 200) == .rebuildObserver,
@@ -131,6 +180,7 @@ struct MacOSStateTests {
       !heartbeatIsThrottled(secondsSinceLast: nil, dataUnchanged: false),
       "the first heartbeat must be sent"
     )
+    testHeartbeatQueue()
     print("macOS foreground state tests passed")
   }
 }
