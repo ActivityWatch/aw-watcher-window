@@ -77,7 +77,10 @@ def compile_privacy_rules(raw_rules: list) -> list:
             continue
 
         try:
-            pattern = re.compile(pattern_str)
+            # DOTALL: `.` also matches a line break, so a rule such as
+            # `^Private .*$` written for the whole title also sees a title
+            # with one (same as aw-server and aw-server-rust).
+            pattern = re.compile(pattern_str, re.DOTALL)
         except (re.error, TypeError) as exc:
             logger.error(
                 "privacy_filter: invalid regex %r — %s — rule skipped", pattern_str, exc

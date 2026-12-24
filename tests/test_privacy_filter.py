@@ -383,3 +383,33 @@ def test_rewrite_input_not_mutated(rewrite_rule):
     window = {"app": "Firefox", "title": "GitHub - Mozilla Firefox"}
     apply_privacy_filters(window, rewrite_rule)
     assert window["title"] == "GitHub - Mozilla Firefox"
+
+
+# ---------------------------------------------------------------------------
+# a title with a line break
+
+
+def _apply(rule, title):
+    return apply_privacy_filters({"app": "Firefox", "title": title}, compile_privacy_rules([rule]))
+
+
+def test_rule_for_the_whole_title_sees_a_line_break():
+    for title in ("Private a\nb", "Private a\r\nb", "Private a\u2028b", "Private a\n"):
+        for pattern in (r"^Private .*$", r"^(\w+) .*$", r"^Private .*"):
+            assert _apply({"pattern": pattern, "action": "drop"}, title) is None, (pattern, title)
+            redacted = _apply({"pattern": pattern, "action": "redact"}, title)
+            assert redacted["title"] == "excluded", (pattern, title)
+
+
+def test_rewrite_whole_title_with_a_line_break():
+    rule = {"pattern": r"^(\w+) .*$", "action": "rewrite", "replacement": r"\1 [rewritten]"}
+    assert _apply(rule, "Private a\nb")["title"] == "Private [rewritten]"
+
+
+def test_line_break_rules_keep_their_anchors():
+    kept = lambda pattern, title: _apply({"pattern": pattern, "action": "drop"}, title) is not None  # noqa: E731
+    assert not kept(r"^a.*\n.*z$", "a1\nz")
+    assert kept(r"^bank", "foo\nbank account")  # ^ is the start of the title
+    assert kept(r"^Private .*$", "not Private x\ny")
+    assert kept(r"(?-s:^Private .*$)", "Private a\nb")  # (?-s:...) switches it off
+
