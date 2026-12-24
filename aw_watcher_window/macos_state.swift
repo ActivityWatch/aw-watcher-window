@@ -77,3 +77,19 @@ func heartbeatIsThrottled(secondsSinceLast: TimeInterval?, dataUnchanged: Bool) 
   }
   return dataUnchanged && secondsSinceLast <= 0.5
 }
+
+/// The longest time between two heartbeats that is still merged. The watcher
+/// polls every 10 s, so a much longer gap means nothing was observed in it,
+/// usually because the computer was asleep or off.
+let maxMergeGap: TimeInterval = 60
+
+/// The pulsetime that merges a heartbeat with the time since the last one the
+/// server accepted (nil for the first one), or nil if the time between them
+/// must stay a gap. The gap is measured between the heartbeats' own
+/// timestamps, so a backlog delivered late still merges.
+func mergePulsetime(secondsSinceLastSent: TimeInterval?) -> TimeInterval? {
+  guard let seconds = secondsSinceLastSent else {
+    return 1
+  }
+  return seconds > maxMergeGap ? nil : seconds + 1
+}
