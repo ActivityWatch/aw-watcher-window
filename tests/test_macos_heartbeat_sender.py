@@ -29,11 +29,20 @@ func log(_ message: String) {}
 func createBucket() async throws {}
 func sendHeartbeatSingle(_ heartbeat: Heartbeat, pulsetime: Double) async throws {}
 
+extension HeartbeatSender {
+  // Private fields are in reach in the same file. Read under the lock: a Mirror
+  // copies every field, also those that the drain task is changing, and crashes.
+  var lastAccepted: Heartbeat? {
+    lock.lock()
+    defer { lock.unlock() }
+    return lastEnqueued
+  }
+}
+
 func expectAccepted(_ sender: HeartbeatSender, _ heartbeat: Heartbeat, _ message: String) {
   // lastEnqueued changes only synchronously in enqueue/dropForExclusion;
   // the asynchronous drain never writes it. No network timing assumptions.
-  let accepted = Mirror(reflecting: sender).children.first { $0.label == "lastEnqueued" }!.value as! Heartbeat?
-  guard let accepted = accepted,
+  guard let accepted = sender.lastAccepted,
         accepted.timestamp == heartbeat.timestamp, accepted.data == heartbeat.data else {
     fatalError(message)
   }
