@@ -52,20 +52,27 @@ check("Safari title read fails after URL", capture("Safari", {
 { app: "Safari", title: "Fallback" });
 
 for (const appName of ["Google Chrome", "Google Chrome Canary", "Chromium", "Brave Browser"]) {
-  for (const mode of ["normal", "incognito"]) {
-    check(`${appName} ${mode}`, capture(appName, { windows: [{
-      activeTab: () => ({ url: () => "https://example.com", name: () => "Example" }),
-      mode: () => mode,
-    }] }), { app: appName, title: "Example", url: "https://example.com", incognito: mode === "incognito" });
-  }
+  check(`${appName} normal`, capture(appName, { windows: [{
+    activeTab: () => ({ url: () => "https://example.com", name: () => "Example" }),
+    mode: () => "normal",
+  }] }), { app: appName, title: "Example", url: "https://example.com", incognito: false });
+  check(`${appName} incognito`, capture(appName, { windows: [{
+    activeTab: () => ({ url: () => "https://private.example", name: () => "Private" }),
+    mode: () => "incognito",
+  }] }), { app: appName, title: "", incognito: true });
+  check(`${appName} incognito tab is not read`, capture(appName, { windows: [{
+    activeTab: fail,
+    mode: () => "incognito",
+  }] }, () => [windowWithTitle("Private", true)]),
+  { app: appName, title: "", incognito: true });
   check(`${appName} no windows`, capture(appName, { windows: [] }),
     { app: appName, title: "No window" });
   check(`${appName} title read fails after URL`, capture(appName, { windows: [{
     activeTab: () => ({ url: () => "https://stale.example", name: fail }),
-    mode: () => "incognito",
+    mode: () => "normal",
   }] }, () => [windowWithTitle("Fallback", true)]),
   { app: appName, title: "Fallback" });
-  check(`${appName} mode read fails after URL and title`, capture(appName, { windows: [{
+  check(`${appName} mode read fails`, capture(appName, { windows: [{
     activeTab: () => ({ url: () => "https://stale.example", name: () => "Stale" }),
     mode: fail,
   }] }, () => [windowWithTitle("Fallback", true)]),
