@@ -470,18 +470,10 @@ final class HeartbeatSender: @unchecked Sendable {
 
   private let lock = NSLock()
   // Guarded by `lock`:
-  private var queue: [Heartbeat] = []
-  /// Taken from the queue and retried until the server accepts it. Kept
-  /// apart from `queue` so dropping the oldest pending entry never touches
-  /// the one being sent.
-  private var inFlight: Heartbeat?
+  private var queue = HeartbeatQueue<Heartbeat>(limit: HeartbeatSender.maxQueued)
   private var draining = false
   private var lastEnqueued: Heartbeat?
   private var dropped = 0
-  /// Set when an excluded app becomes frontmost; the next accepted heartbeat
-  /// is sent with pulsetime 0 so the excluded interval stays a gap and is
-  /// never merged into the preceding app's event. Guarded by `lock`.
-  private var breakMerge = false
   // Only touched by the single drain task:
   private var lastSent: Heartbeat?
   private var bucketReady = false
@@ -502,11 +494,9 @@ final class HeartbeatSender: @unchecked Sendable {
     }
     lastEnqueued = heartbeat
 
-    if queue.count >= Self.maxQueued {
-      queue.removeFirst()
+    if queue.append(heartbeat) {
       dropped += 1
     }
-    queue.append(heartbeat)
 
     if !draining {
       draining = true
@@ -514,45 +504,32 @@ final class HeartbeatSender: @unchecked Sendable {
     }
   }
 
-  /// Privacy: called when an excluded app becomes frontmost. Drops any pending
-  /// heartbeats (they predate the exclusion) and forces the next accepted
-  /// heartbeat to be sent with pulsetime 0, so the excluded interval stays a
-  /// gap instead of being merged into the preceding app's event.
+  /// Privacy: called when an excluded app becomes frontmost. The next heartbeat
+  /// enqueued is sent with pulsetime 0, so the excluded interval stays a gap
+  /// instead of being merged into the preceding app's event. Heartbeats already
+  /// waiting predate the exclusion and are still delivered.
   func dropForExclusion() {
     lock.lock()
     defer { lock.unlock() }
-    queue.removeAll()
     lastEnqueued = nil
-    breakMerge = true
+    queue.breakMerge()
   }
 
-  /// Reads and clears the break-merge flag under the lock.
-  private func consumeBreakMerge() -> Bool {
+  /// The heartbeat to send next. Ends the drain (under the lock, so no enqueue
+  /// is missed) when there is nothing left.
+  private func next() -> HeartbeatQueue<Heartbeat>.Entry? {
     lock.lock()
     defer { lock.unlock() }
-    let flag = breakMerge
-    breakMerge = false
-    return flag
-  }
-
-  /// The heartbeat to send next: the one still in flight, else the oldest
-  /// pending one. Ends the drain (under the lock, so no enqueue is missed)
-  /// when there is nothing left.
-  private func next() -> Heartbeat? {
-    lock.lock()
-    defer { lock.unlock() }
-    if inFlight == nil && !queue.isEmpty {
-      inFlight = queue.removeFirst()
-    }
-    if inFlight == nil {
+    let entry = queue.next()
+    if entry == nil {
       draining = false
     }
-    return inFlight
+    return entry
   }
 
   private func accepted() {
     lock.lock()
-    inFlight = nil
+    queue.accepted()
     lock.unlock()
   }
 
@@ -561,17 +538,17 @@ final class HeartbeatSender: @unchecked Sendable {
     defer { lock.unlock() }
     let d = dropped
     dropped = 0
-    return (queue.count + (inFlight == nil ? 0 : 1), d)
+    return (queue.count, d)
   }
 
   private func drain() async {
-    while let heartbeat = next() {
+    while let entry = next() {
       do {
         if !bucketReady {
           try await createBucket()
           bucketReady = true
         }
-        try await send(heartbeat)
+        try await send(entry)
         accepted()
         retryDelay = 1
       } catch {
@@ -586,8 +563,9 @@ final class HeartbeatSender: @unchecked Sendable {
     }
   }
 
-  private func send(_ heartbeat: Heartbeat) async throws {
-    if consumeBreakMerge() {
+  private func send(_ entry: HeartbeatQueue<Heartbeat>.Entry) async throws {
+    let heartbeat = entry.item
+    if entry.breakBefore {
       // An excluded app was just frontmost: leave the excluded interval as a
       // gap. Send with pulsetime 0 so the server starts a fresh event instead
       // of merging this heartbeat into the preceding app across the gap.

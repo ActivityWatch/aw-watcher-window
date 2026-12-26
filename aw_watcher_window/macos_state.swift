@@ -77,3 +77,64 @@ func heartbeatIsThrottled(secondsSinceLast: TimeInterval?, dataUnchanged: Bool) 
   }
   return dataUnchanged && secondsSinceLast <= 0.5
 }
+
+/// Heartbeats waiting to be delivered: the pending ones, oldest first, and the
+/// one in flight, which is retried until the server accepts it. The mark that
+/// an excluded app preceded a heartbeat is kept on that heartbeat, so neither
+/// an older one nor a failed attempt can use it up.
+struct HeartbeatQueue<Item> {
+  struct Entry {
+    let item: Item
+    /// Send with pulsetime 0, leaving the excluded interval as a gap.
+    var breakBefore: Bool
+  }
+
+  private let limit: Int
+  private var pending: [Entry] = []
+  /// Kept apart from `pending` so dropping the oldest pending entry never
+  /// touches the one being sent.
+  private var inFlight: Entry?
+  private var breakBeforeNext = false
+
+  init(limit: Int) {
+    self.limit = limit
+  }
+
+  var count: Int {
+    return pending.count + (inFlight == nil ? 0 : 1)
+  }
+
+  /// Marks the next appended heartbeat.
+  mutating func breakMerge() {
+    breakBeforeNext = true
+  }
+
+  /// Returns true if the oldest pending entry was dropped to make room.
+  @discardableResult
+  mutating func append(_ item: Item) -> Bool {
+    let full = pending.count >= limit
+    if full && pending.removeFirst().breakBefore {
+      // The gap passes to the oldest heartbeat that is left.
+      if pending.isEmpty {
+        breakBeforeNext = true
+      } else {
+        pending[0].breakBefore = true
+      }
+    }
+    pending.append(Entry(item: item, breakBefore: breakBeforeNext))
+    breakBeforeNext = false
+    return full
+  }
+
+  /// The entry to send next: the one still in flight, else the oldest pending.
+  mutating func next() -> Entry? {
+    if inFlight == nil && !pending.isEmpty {
+      inFlight = pending.removeFirst()
+    }
+    return inFlight
+  }
+
+  mutating func accepted() {
+    inFlight = nil
+  }
+}

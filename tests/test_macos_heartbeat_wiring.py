@@ -34,3 +34,11 @@ def test_enqueue_throttles_only_unchanged_heartbeats():
     enqueue = enqueue.split("  func dropForExclusion", 1)[0]
     assert "heartbeatIsThrottled(" in enqueue
     assert "dataUnchanged: lastEnqueued?.data == heartbeat.data" in enqueue
+
+
+def test_exclusion_gap_travels_with_the_queued_heartbeat():
+    drop = SOURCE.split("  func dropForExclusion()", 1)[1].split("\n  }", 1)[0]
+    assert "queue.breakMerge()" in drop
+    assert "removeAll" not in drop
+    send = SOURCE.split("  private func send(", 1)[1].split("\n  }", 1)[0]
+    assert "if entry.breakBefore {" in send
