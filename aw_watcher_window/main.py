@@ -504,11 +504,19 @@ def transform_window(
         current_window["title"] = "excluded"
         title_excluded = True
     else:
-        # Keep a privacy rule's replacement when only the original title
-        # matched, but still remove the URL that identifies the excluded page.
         title_excluded = any(
             pattern.search(original_title) for pattern in exclude_titles or []
         )
+        # Only the original title matched. A redaction replaced all of it, so
+        # keep the user's replacement. A rewrite leaves the rest of the title,
+        # which must not be logged.
+        if title_excluded and not any(
+            rule["action"] == "redact"
+            and rule["field"] == "title"
+            and rule["replacement"] == current_window["title"]
+            for rule in privacy_filter_rules or []
+        ):
+            current_window["title"] = "excluded"
 
     if title_excluded:
         # The URL identifies the page at least as precisely as the title, so an

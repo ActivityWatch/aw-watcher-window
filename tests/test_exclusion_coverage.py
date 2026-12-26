@@ -112,3 +112,38 @@ def test_title_exclusion_does_not_preempt_privacy_drop_without_title():
         exclude_titles=[re.compile("MyBank")],
         privacy_filter_rules=rules,
     ) is None
+
+
+def rewrite_rule(pattern, replacement=""):
+    return {"pattern": pattern, "action": "rewrite", "replacement": replacement}
+
+
+def test_rewrite_rule_cannot_uncover_an_excluded_title():
+    # A rewrite keeps the rest of the title, unlike a redaction.
+    window = {
+        "app": "firefox",
+        "title": "My diagnosis - Mozilla Firefox Private Browsing",
+        "url": "https://clinic.example/diagnosis",
+    }
+    result = transform_window(
+        window,
+        exclude_titles=[re.compile("private browsing", re.IGNORECASE)],
+        privacy_filter_rules=compile_privacy_rules(
+            [rewrite_rule(r"\s*- Mozilla Firefox.*$")]
+        ),
+    )
+    assert result == {"app": "firefox", "title": "excluded"}
+
+
+def test_rewrite_of_a_redacted_title_stays_covered():
+    rules = [
+        {"pattern": "MyBank", "action": "redact", "replacement": "REDACTED"},
+        rewrite_rule("^RED", "X"),
+    ]
+    result = transform_window(
+        chrome_window(),
+        exclude_titles=[re.compile("mybank", re.IGNORECASE)],
+        privacy_filter_rules=compile_privacy_rules(rules),
+    )
+    assert result["title"] == "excluded"
+    assert "url" not in result
