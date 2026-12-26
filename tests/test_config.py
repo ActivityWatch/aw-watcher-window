@@ -136,6 +136,59 @@ def test_parse_args_defaults_research_off_without_config(tmp_path, monkeypatch):
     assert args.research_app_category_map == {}
 
 
+def test_parse_args_wraps_single_privacy_filter_table(monkeypatch):
+    """A single [privacy_filter] table must not be list()'d into its keys."""
+    monkeypatch.setattr(
+        config_module,
+        "load_config",
+        lambda: {
+            "exclude_title": False,
+            "exclude_titles": [],
+            "poll_time": 1.0,
+            "strategy_macos": "swift",
+            "privacy_filter": {
+                "pattern": "(?i)bank",
+                "action": "redact",
+                "replacement": "REDACTED",
+            },
+        },
+    )
+    monkeypatch.setattr(sys, "argv", ["aw-watcher-window"])
+
+    args = config_module.parse_args()
+
+    assert args.privacy_filter_rules == [
+        {
+            "pattern": "(?i)bank",
+            "action": "redact",
+            "replacement": "REDACTED",
+        }
+    ]
+
+
+def test_parse_args_keeps_privacy_filter_array(monkeypatch):
+    monkeypatch.setattr(
+        config_module,
+        "load_config",
+        lambda: {
+            "exclude_title": False,
+            "exclude_titles": [],
+            "poll_time": 1.0,
+            "strategy_macos": "swift",
+            "privacy_filter": [
+                {"pattern": "incognito", "action": "drop"},
+                {"pattern": "bank", "action": "redact"},
+            ],
+        },
+    )
+    monkeypatch.setattr(sys, "argv", ["aw-watcher-window"])
+
+    args = config_module.parse_args()
+
+    assert len(args.privacy_filter_rules) == 2
+    assert args.privacy_filter_rules[0]["action"] == "drop"
+
+
 def test_parse_args_attaches_research_category_map(monkeypatch):
     monkeypatch.setattr(
         config_module,
@@ -174,3 +227,151 @@ def test_no_research_overrides_config_enabled(monkeypatch):
     args = config_module.parse_args()
 
     assert args.research_enabled is False
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        ('"1Password"', ["1Password"]),
+        ('["1Password", "Secret.*"]', ["1Password", "Secret.*"]),
+        ("[]", []),
+        ('""', [""]),
+    ],
+)
+def test_exclude_titles_toml_values(tmp_path, monkeypatch, value, expected):
+    _patch_config_dir(monkeypatch, tmp_path)
+    config_dir = tmp_path / "activitywatch" / "aw-watcher-window"
+    config_dir.mkdir(parents=True, exist_ok=True)
+    (config_dir / "aw-watcher-window.toml").write_text(
+        f"[aw-watcher-window]\nexclude_titles = {value}\n"
+    )
+    monkeypatch.setattr(sys, "argv", ["aw-watcher-window"])
+
+    args = config_module.parse_args()
+
+    assert args.exclude_titles == expected
+    if expected == ["1Password"]:
+        from aw_watcher_window.main import transform_window, try_compile_regex
+
+        patterns = [try_compile_regex(title) for title in args.exclude_titles]
+        assert len(patterns) == 1
+        for title in ["1Password vault", "Project notes", "Terminal"]:
+            expected_title = "excluded" if title == "1Password vault" else title
+            assert transform_window(
+                {"app": "Test", "title": title}, exclude_titles=patterns
+            )["title"] == expected_title
+    if expected == [""]:
+        assert re.compile(args.exclude_titles[0]).search("any title") is not None
+
+
+@pytest.mark.parametrize("value", ["17", "true", "{pattern = 'Secret'}", '["Secret", 17]'])
+def test_invalid_exclude_titles_config_errors(tmp_path, monkeypatch, capsys, value):
+    _patch_config_dir(monkeypatch, tmp_path)
+    config_dir = tmp_path / "activitywatch" / "aw-watcher-window"
+    config_dir.mkdir(parents=True, exist_ok=True)
+    (config_dir / "aw-watcher-window.toml").write_text(
+        f"[aw-watcher-window]\nexclude_titles = {value}\n"
+    )
+    monkeypatch.setattr(sys, "argv", ["aw-watcher-window"])
+
+    with pytest.raises(SystemExit) as exc:
+        config_module.parse_args()
+
+    assert exc.value.code == 2
+    assert "exclude_titles must be a string or a list of strings" in capsys.readouterr().err
+
+
+def test_cli_exclude_titles_overrides_invalid_config(tmp_path, monkeypatch):
+    _patch_config_dir(monkeypatch, tmp_path)
+    config_dir = tmp_path / "activitywatch" / "aw-watcher-window"
+    config_dir.mkdir(parents=True, exist_ok=True)
+    (config_dir / "aw-watcher-window.toml").write_text(
+        "[aw-watcher-window]\nexclude_titles = 17\n"
+    )
+    monkeypatch.setattr(
+        sys, "argv", ["aw-watcher-window", "--exclude-titles", "Secret.*", "Private"]
+    )
+
+    assert config_module.parse_args().exclude_titles == ["Secret.*", "Private"]
+
+
+@pytest.mark.parametrize(
+    "flag,key",
+    [("--exclude-titles", "exclude_titles"), ("--exclude-apps", "exclude_apps")],
+)
+def test_exclude_flags_can_be_repeated(tmp_path, monkeypatch, flag, key):
+    _patch_config_dir(monkeypatch, tmp_path)
+    config_dir = tmp_path / "activitywatch" / "aw-watcher-window"
+    config_dir.mkdir(parents=True, exist_ok=True)
+    (config_dir / "aw-watcher-window.toml").write_text(
+        f'[aw-watcher-window]\n{key} = ["From config"]\n'
+    )
+    monkeypatch.setattr(
+        sys, "argv", ["aw-watcher-window", flag, "Bank", flag, "Password", "Secret"]
+    )
+
+    # Every occurrence counts, and the command line still replaces the config
+    assert getattr(config_module.parse_args(), key) == ["Bank", "Password", "Secret"]
+
+
+def test_exclude_apps_string_in_config_is_coerced_to_single_pattern(monkeypatch):
+    """A bare string in config must not be iterated character-by-character.
+
+    ``exclude_apps = "1Password"`` is natural TOML for one app. argparse's
+    ``nargs='+'`` hands a string default through unchanged, and main.py would
+    then compile each *character* as a pattern — silently excluding far more
+    than the user asked for.
+    """
+    monkeypatch.setattr(
+        config_module,
+        "load_config",
+        lambda: {
+            "exclude_title": False,
+            "exclude_titles": [],
+            "exclude_apps": "1Password",
+            "poll_time": 1.0,
+            "strategy_macos": "swift",
+        },
+    )
+    monkeypatch.setattr(sys, "argv", ["aw-watcher-window"])
+
+    args = config_module.parse_args()
+
+    assert args.exclude_apps == ["1Password"]
+
+
+def test_exclude_apps_list_in_config_is_preserved(monkeypatch):
+    """The list form is the documented shape and must be untouched."""
+    monkeypatch.setattr(
+        config_module,
+        "load_config",
+        lambda: {
+            "exclude_title": False,
+            "exclude_titles": [],
+            "exclude_apps": ["1Password", "KeePassXC"],
+            "poll_time": 1.0,
+            "strategy_macos": "swift",
+        },
+    )
+    monkeypatch.setattr(sys, "argv", ["aw-watcher-window"])
+
+    args = config_module.parse_args()
+
+    assert args.exclude_apps == ["1Password", "KeePassXC"]
+
+
+@pytest.mark.parametrize("value", ["17", "true", "{pattern = 'Secret'}", '["Secret", 17]'])
+def test_invalid_exclude_apps_config_errors(tmp_path, monkeypatch, capsys, value):
+    _patch_config_dir(monkeypatch, tmp_path)
+    config_dir = tmp_path / "activitywatch" / "aw-watcher-window"
+    config_dir.mkdir(parents=True, exist_ok=True)
+    (config_dir / "aw-watcher-window.toml").write_text(
+        f"[aw-watcher-window]\nexclude_apps = {value}\n"
+    )
+    monkeypatch.setattr(sys, "argv", ["aw-watcher-window"])
+
+    with pytest.raises(SystemExit) as exc:
+        config_module.parse_args()
+
+    assert exc.value.code == 2
+    assert "exclude_apps must be a string or a list of strings" in capsys.readouterr().err

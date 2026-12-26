@@ -6,10 +6,13 @@ import Xlib.display
 from Xlib import X
 from Xlib.xobject.drawable import Window
 
+from . import xauth
 from .exceptions import FatalError
 
 logger = logging.getLogger(__name__)
 
+# Must run before the first connection, which happens at import below.
+xauth.install()
 display = Xlib.display.Display()
 screen = display.screen()
 
@@ -119,7 +122,6 @@ def get_window_class(window: Window) -> str:
     # TODO: Is this needed?
     # nikanar: Indeed, it seems that it is. But it would be interesting to see how often this succeeds, and if it is low, maybe fail earlier.
     if not cls:
-        print("")
         logger.warning("Code made an unclear branch")
         try:
             window = window.query_tree().parent

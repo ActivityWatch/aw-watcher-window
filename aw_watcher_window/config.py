@@ -1,4 +1,5 @@
 import argparse
+from collections.abc import Mapping
 
 import tomlkit
 
@@ -11,6 +12,7 @@ default_config = """
 [aw-watcher-window]
 exclude_title = false
 exclude_titles = []
+exclude_apps = []
 poll_time = 1.0
 strategy_macos = "swift"
 """.strip()
@@ -44,6 +46,14 @@ def parse_args():
     default_poll_time = config["poll_time"]
     default_exclude_title = config["exclude_title"]
     default_exclude_titles = config["exclude_titles"]
+    # .get() for backward compatibility: configs loaded from older dicts (and
+    # tests that mock load_config) may predate this key.
+    default_exclude_apps = config.get("exclude_apps", [])
+    # `exclude_apps = "1Password"` is natural TOML for a single app, but
+    # `nargs='+'` would pass the string through as-is and main.py would then
+    # iterate it character-by-character, never matching the intended pattern.
+    if isinstance(default_exclude_apps, str):
+        default_exclude_apps = [default_exclude_apps]
     default_strategy_macos = config["strategy_macos"]
     default_research_enabled = config.get("research_enabled", False)
 
@@ -63,8 +73,15 @@ def parse_args():
         "--exclude-titles",
         dest="exclude_titles",
         nargs='+',
-        default=default_exclude_titles,
+        action="extend",
         help="Exclude window titles by regular expression. Can specify multiple times."
+    )
+    parser.add_argument(
+        "--exclude-apps",
+        dest="exclude_apps",
+        nargs='+',
+        action="extend",
+        help="Exclude apps/window classes by regular expression — matching windows are not logged at all."
     )
     parser.add_argument("--verbose", dest="verbose", action="store_true")
     parser.add_argument(
@@ -92,6 +109,30 @@ def parse_args():
         help="Disable Research Edition mode, even when enabled in the config file.",
     )
     parsed_args = parser.parse_args()
+    # The config values are applied here and not as argparse defaults, since
+    # "extend" would add the command line patterns to them instead of replacing them
+    if parsed_args.exclude_titles is None:
+        parsed_args.exclude_titles = default_exclude_titles
+    if parsed_args.exclude_apps is None:
+        parsed_args.exclude_apps = default_exclude_apps
+    if isinstance(parsed_args.exclude_titles, str):
+        parsed_args.exclude_titles = [parsed_args.exclude_titles]
+    elif not isinstance(parsed_args.exclude_titles, list) or not all(
+        isinstance(title, str) for title in parsed_args.exclude_titles
+    ):
+        parser.error("exclude_titles must be a string or a list of strings")
+    if isinstance(parsed_args.exclude_apps, str):
+        parsed_args.exclude_apps = [parsed_args.exclude_apps]
+    elif not isinstance(parsed_args.exclude_apps, list) or not all(
+        isinstance(app, str) for app in parsed_args.exclude_apps
+    ):
+        parser.error("exclude_apps must be a string or a list of strings")
     parsed_args.research_category_map = dict(config.get("research_category_map", {}))
     parsed_args.research_app_category_map = dict(config.get("research_app_category_map", {}))
+    privacy_filter_cfg = config.get("privacy_filter", [])
+    # A single [aw-watcher-window.privacy_filter] table is a common TOML
+    # mistake; list(mapping) would yield the keys and silently drop the rule.
+    if isinstance(privacy_filter_cfg, Mapping):
+        privacy_filter_cfg = [privacy_filter_cfg]
+    parsed_args.privacy_filter_rules = list(privacy_filter_cfg or [])
     return parsed_args

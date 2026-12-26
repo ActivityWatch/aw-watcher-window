@@ -6,6 +6,13 @@ on:
   pull_request:
     branches: [ master ]
 
+# One run per workflow and ref. On PRs a new push cancels the superseded run.
+# On master the running build finishes, and queued intermediates collapse to
+# the newest commit, so a burst of merges doesn't queue a full build each.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     name: test on ${{ matrix.os }} (py-${{ matrix.python_version }})
@@ -13,7 +20,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Python 3.9 builds are unavailable on Ubuntu 26.04 (ubuntu-latest).
+        os: [ubuntu-24.04, windows-latest, macos-latest]
         python_version: [3.9]
     steps:
     - uses: actions/checkout@v4
@@ -45,6 +53,9 @@ jobs:
       shell: bash
       run: |
         otool -l aw_watcher_window/aw-watcher-window-macos | grep -A4 'LC_BUILD_VERSION' | grep 'minos 12.0'
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
     - name: Run tests
       shell: bash
       run: |
@@ -63,14 +74,23 @@ jobs:
       shell: bash
       run: |
           dist/aw-watcher-window/aw-watcher-window --help
+    - name: Archive package
+      # upload-artifact flattens symlinks and drops exec bits. On macOS the
+      # bundle's Python.framework (Versions/Current, top-level Python) is
+      # built from symlinks; uploaded raw it arrives as four copies of the
+      # Python library and an invalid framework layout. A tarball keeps the
+      # layout intact (same fix as ActivityWatch/aw-qt#151).
+      shell: bash
+      run: tar -czf dist/aw-watcher-window.tar.gz -C dist aw-watcher-window
     - name: Upload package
       uses: actions/upload-artifact@v4
       with:
         name: aw-watcher-window-${{ runner.os }}-py${{ matrix.python_version }}
-        path: dist/aw-watcher-window
+        path: dist/aw-watcher-window.tar.gz
 
   typecheck:
-    runs-on: ubuntu-latest
+    # Keep this aligned with the Linux test runner for Python 3.9 support.
+    runs-on: ubuntu-24.04
     steps:
     - uses: actions/checkout@v4
       with:
