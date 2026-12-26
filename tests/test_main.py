@@ -318,7 +318,7 @@ def _run_heartbeat_loop(monkeypatch, windows, **kwargs):
     def fake_get_current_window(_strategy):
         if pending:
             return pending.pop(0)
-        # FatalError is the loop's own clean-exit signal.
+        # FatalError ends the loop.
         raise main_module.FatalError("done")
 
     monkeypatch.setattr(main_module, "get_current_window", fake_get_current_window)
@@ -696,7 +696,7 @@ def test_heartbeat_loop_xconn_error_logs_once_and_backs_off(monkeypatch, caplog)
         call_count[0] += 1
         if call_count[0] <= 3:
             raise fake_exc
-        # After 3 auth errors, raise FatalError to exit the loop cleanly.
+        # After 3 auth errors, raise FatalError to end the loop.
         raise main_module.FatalError()
 
     class FakeClient:
