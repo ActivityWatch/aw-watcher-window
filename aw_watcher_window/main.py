@@ -517,7 +517,14 @@ def transform_window(
                 [r for r in privacy_filter_rules or [] if r["action"] != "rewrite"],
             )
             title = redacted["title"] if redacted else original_title
-            current_window["title"] = "excluded" if title == original_title else title
+            # A replacement that itself matches an exclusion is excluded too,
+            # as in the first branch above.
+            current_window["title"] = (
+                "excluded"
+                if title == original_title
+                or any(pattern.search(title) for pattern in exclude_titles or [])
+                else title
+            )
 
     if title_excluded:
         # The URL identifies the page at least as precisely as the title, so an

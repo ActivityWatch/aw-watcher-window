@@ -149,6 +149,23 @@ def test_rewrite_of_a_redacted_title_stays_covered():
     assert "url" not in result
 
 
+def test_replacement_matching_an_exclusion_is_excluded_after_a_rewrite():
+    # The rewrite turns the redaction's "REDACTED" into "XACTED" on the first
+    # pass, so only the original title matches; the rewrite-free pass then
+    # yields "REDACTED", which the second exclusion pattern matches.
+    rules = [
+        {"pattern": "MyBank", "action": "redact", "replacement": "REDACTED"},
+        rewrite_rule("^RED", "X"),
+    ]
+    result = transform_window(
+        chrome_window(),
+        exclude_titles=[re.compile("mybank", re.IGNORECASE), re.compile("REDACTED")],
+        privacy_filter_rules=compile_privacy_rules(rules),
+    )
+    assert result["title"] == "excluded"
+    assert "url" not in result
+
+
 def test_redaction_for_another_app_does_not_uncover_an_excluded_title():
     rules = [
         {"pattern": ".", "action": "redact", "replacement": "Banking", "app": "vault"},
