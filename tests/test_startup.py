@@ -205,6 +205,11 @@ def test_shutdown_offline_preserves_queued_heartbeats(startup):
     assert startup.errors == []
     # disconnect() constructs a new queue from the same SQLite files.
     reopened = startup.clients[0].request_queue._persistqueue
-    assert reopened.qsize() == queued
-    first = reopened.get(block=False).data["data"]
-    assert first == {"app": "editor", "title": "one"}
+    saved = [reopened.get(block=False).data["data"] for _ in range(reopened.qsize())]
+    assert saved[:queued] == [
+        {"app": "editor", "title": "one"},
+        {"app": "editor", "title": "two"},
+    ]
+    # The newest sample is still in memory at shutdown. aw-client drops it, or
+    # saves it as well (ActivityWatch/aw-client#141).
+    assert saved[queued:] in ([], [{"app": "browser", "title": "three"}])
