@@ -103,3 +103,20 @@ def test_zoom_branch_does_not_log_the_topic():
     branch = emit[emit.index("ZOOM_BUNDLE_IDS.contains(application.bundleIdentifier"):emit.index("if researchEnabled {")]
     for call in ("debug(", "log(", "print("):
         assert call not in branch
+
+
+def test_focus_events_schedule_settle_rereads():
+    """Both the activation and the focused-window callbacks must re-read the
+    foreground window shortly after, not only on the 10 s poll (#183)."""
+    activation = SOURCE.split("@objc func focusedAppChanged(", 1)[1].split("  func scheduleSettleReads", 1)[0]
+    assert "scheduleSettleReads()" in activation
+    focus = SOURCE.split("if notification == kAXFocusedWindowChangedNotification as CFString {", 1)[1]
+    focus = focus.split("} else if", 1)[0]
+    assert "refreshFocusedWindow(for: application)" in focus
+    assert "scheduleSettleReads()" in focus
+    settle = SOURCE.split("func scheduleSettleReads()", 1)[1].split("  func reconcileCurrentForegroundApp", 1)[0]
+    assert "settleGeneration" in settle and "focusSettleDelays" in settle
+    # Only the two external focus callbacks may schedule re-reads. Checking
+    # every call site also covers refresh/update/emit on the settle path.
+    assert SOURCE.count("scheduleSettleReads()") == 3  # declaration + two calls
+

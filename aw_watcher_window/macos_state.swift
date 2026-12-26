@@ -103,3 +103,14 @@ func titlesForExclusionCheck(finalTitle: String, originalTitle: String?) -> [Str
   }
   return [finalTitle, originalTitle]
 }
+
+/// Seconds after an activation or focused-window notification at which the
+/// foreground window is read again. AppKit makes a window key, and AX starts
+/// reporting it as focused (with its title), slightly after the notification
+/// fires. A single read can return the previous window, or fail with
+/// kAXErrorCannotComplete right after an app activates, and the 10 s poll was
+/// the only correction, so a whole interval was recorded under the wrong
+/// title (ActivityWatch/aw-watcher-window#183). Re-reads are cheap and
+/// idempotent: identical heartbeats merge, and every re-read stays well
+/// inside the poll interval.
+let focusSettleDelays: [TimeInterval] = [0.25, 1.0, 3.0]

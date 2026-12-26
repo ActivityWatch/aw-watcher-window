@@ -149,6 +149,11 @@ struct MacOSStateTests {
     expect(titlesForExclusionCheck(finalTitle: "Weekly sync", originalTitle: "Zoom Meeting") == ["Weekly sync", "Zoom Meeting"], "exclusion rules see both topic and original title")
     expect(titlesForExclusionCheck(finalTitle: "Zoom Meeting", originalTitle: "Zoom Meeting") == ["Zoom Meeting"], "an unchanged title is checked once")
     expect(titlesForExclusionCheck(finalTitle: "Some page", originalTitle: nil) == ["Some page"], "non-Zoom heartbeats check only the final title")
+    expect(
+      !focusSettleDelays.isEmpty && focusSettleDelays == focusSettleDelays.sorted()
+        && focusSettleDelays.allSatisfy { $0 > 0 && $0 < 10 },
+      "settle re-reads must be ascending and land before the 10 s poll"
+    )
     print("macOS foreground state tests passed")
   }
 }
