@@ -145,5 +145,18 @@ def test_rewrite_of_a_redacted_title_stays_covered():
         exclude_titles=[re.compile("mybank", re.IGNORECASE)],
         privacy_filter_rules=compile_privacy_rules(rules),
     )
-    assert result["title"] == "excluded"
+    assert result["title"] == "REDACTED"
     assert "url" not in result
+
+
+def test_redaction_for_another_app_does_not_uncover_an_excluded_title():
+    rules = [
+        {"pattern": ".", "action": "redact", "replacement": "Banking", "app": "vault"},
+        rewrite_rule(r"\s*- Mozilla Firefox.*$"),
+    ]
+    result = transform_window(
+        {"app": "firefox", "title": "Banking - Mozilla Firefox Private Browsing"},
+        exclude_titles=[re.compile("private browsing", re.IGNORECASE)],
+        privacy_filter_rules=compile_privacy_rules(rules),
+    )
+    assert result["title"] == "excluded"

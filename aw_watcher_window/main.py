@@ -478,6 +478,7 @@ def transform_window(
 
     # Remember the title before privacy redaction can hide a match. Do not
     # alter it yet: drop rules must still see the original value.
+    original_window = current_window
     original_title = current_window.get("title", "")
 
     # Privacy filter runs next — sensitive events never reach other transforms
@@ -507,16 +508,16 @@ def transform_window(
         title_excluded = any(
             pattern.search(original_title) for pattern in exclude_titles or []
         )
-        # Only the original title matched. A redaction replaced all of it, so
-        # keep the user's replacement. A rewrite leaves the rest of the title,
-        # which must not be logged.
-        if title_excluded and not any(
-            rule["action"] == "redact"
-            and rule["field"] == "title"
-            and rule["replacement"] == current_window["title"]
-            for rule in privacy_filter_rules or []
-        ):
-            current_window["title"] = "excluded"
+        if title_excluded:
+            # Only the original title matched. A redaction replaced all of it,
+            # so keep the user's replacement. A rewrite leaves the rest of the
+            # title, which must not be logged: see what the rules do without it.
+            redacted = apply_privacy_filters(
+                original_window,
+                [r for r in privacy_filter_rules or [] if r["action"] != "rewrite"],
+            )
+            title = redacted["title"] if redacted else original_title
+            current_window["title"] = "excluded" if title == original_title else title
 
     if title_excluded:
         # The URL identifies the page at least as precisely as the title, so an
