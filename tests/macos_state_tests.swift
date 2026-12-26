@@ -154,6 +154,22 @@ struct MacOSStateTests {
         && focusSettleDelays.allSatisfy { $0 > 0 && $0 < 10 },
       "settle re-reads must be ascending and land before the 10 s poll"
     )
+    expect(
+      mergePulsetime(secondsSinceLastSent: nil) == 1,
+      "the first heartbeat must be sent with a 1s pulsetime"
+    )
+    expect(
+      mergePulsetime(secondsSinceLastSent: 10) == 11,
+      "a heartbeat one poll after the last must cover the whole interval"
+    )
+    expect(
+      mergePulsetime(secondsSinceLastSent: 60) == 61,
+      "a gap at the limit must still merge"
+    )
+    expect(
+      mergePulsetime(secondsSinceLastSent: 8 * 3600) == nil,
+      "time asleep must stay a gap, not be credited to the last window"
+    )
     print("macOS foreground state tests passed")
   }
 }

@@ -596,7 +596,12 @@ final class HeartbeatSender: @unchecked Sendable {
       return
     }
 
-    if let last = lastSent, last.data != heartbeat.data {
+    // nil after sleep or any other long silence: the old event is not extended
+    // and the new one starts fresh.
+    let pulsetime = mergePulsetime(
+      secondsSinceLastSent: lastSent.map { heartbeat.timestamp.timeIntervalSince($0.timestamp) })
+
+    if let pulsetime = pulsetime, let last = lastSent, last.data != heartbeat.data {
       debug("sending old heartbeat for merging")
       // unlike the python aw-client library, we do not enforce a `commit_interval` and instead send the old event (which is not invalid)
       // at the current time with a pulse value equal to the time since this event was originally sent. The aw-server will then merge
@@ -609,11 +614,10 @@ final class HeartbeatSender: @unchecked Sendable {
         timestamp: heartbeat.timestamp - 0.001,
         data: last.data
       )
-      try await sendHeartbeatSingle(refreshedOldHeartbeat, pulsetime: heartbeat.timestamp.timeIntervalSince(last.timestamp) + 1)
+      try await sendHeartbeatSingle(refreshedOldHeartbeat, pulsetime: pulsetime)
     }
 
-    let sinceLast = lastSent != nil ? heartbeat.timestamp.timeIntervalSince(lastSent!.timestamp) : 0
-    try await sendHeartbeatSingle(heartbeat, pulsetime: sinceLast + 1)
+    try await sendHeartbeatSingle(heartbeat, pulsetime: pulsetime ?? 0)
     lastSent = heartbeat
   }
 }

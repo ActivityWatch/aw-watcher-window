@@ -120,3 +120,20 @@ def test_focus_events_schedule_settle_rereads():
     # every call site also covers refresh/update/emit on the settle path.
     assert SOURCE.count("scheduleSettleReads()") == 3  # declaration + two calls
 
+
+def test_long_gap_neither_extends_the_old_event_nor_merges_the_new_one():
+    send = SOURCE.split("  private func send(_ heartbeat: Heartbeat)", 1)[1]
+    send = send.split("let heartbeatSender", 1)[0]
+    # The normal path, after the early return for an excluded app.
+    send = send.split("let pulsetime = mergePulsetime(", 1)[1]
+    # mergePulsetime returns nil for a long gap: the old event is only extended
+    # when it is not nil, and the new heartbeat then goes out with pulsetime 0.
+    guard = send.index("if let pulsetime = pulsetime, let last = lastSent")
+    extend_old = send.index(
+        "sendHeartbeatSingle(refreshedOldHeartbeat, pulsetime: pulsetime)"
+    )
+    send_new = send.index("sendHeartbeatSingle(heartbeat, pulsetime: pulsetime ?? 0)")
+    assert guard < extend_old < send_new
+    assert send.count("sendHeartbeatSingle(") == 2
+    # The next gap is measured from this heartbeat, so normal merging resumes.
+    assert send_new < send.index("lastSent = heartbeat", send_new)

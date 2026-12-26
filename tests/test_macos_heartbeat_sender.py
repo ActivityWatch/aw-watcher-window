@@ -17,9 +17,11 @@ def test_settle_heartbeats_do_not_drop_title_changes(tmp_path):
     models = SOURCE.split("struct NetworkMessage:", 1)[1].split("enum HeartbeatError:", 1)[0]
     sender = SOURCE.split("final class HeartbeatSender:", 1)[1].split("let heartbeatSender =", 1)[0]
     throttle = "func heartbeatIsThrottled(" + STATE.split("func heartbeatIsThrottled(", 1)[1].split("\n}\n", 1)[0] + "\n}\n"
+    # The sender also asks how far to merge back (sleep must stay a gap).
+    merge = "let maxMergeGap" + STATE.split("let maxMergeGap", 1)[1].split("\n}\n", 1)[0] + "\n}\n"
     program = tmp_path / "sender.swift"
     program.write_text(
-        "import Foundation\n" + throttle + "struct NetworkMessage:" + models
+        "import Foundation\n" + throttle + merge + "struct NetworkMessage:" + models
         + "final class HeartbeatSender:" + sender
         + """
 func debug(_ message: String) {}
