@@ -71,3 +71,35 @@ def test_vanished_window_is_unknown_with_hung_up_stdout(xlib, monkeypatch):
     monkeypatch.setattr(sys, "stdout", HungUpStdout())
 
     assert xlib.get_window_class(VanishedWindow()) == "unknown"
+
+
+def test_no_active_window_is_logged_once(xlib, caplog):
+    xlib.screen.root.get_full_property.return_value = None
+
+    for _ in range(3):
+        assert xlib.get_current_window() is None
+
+    assert [r.getMessage() for r in caplog.records] == [
+        "The window manager reports no active window (_NET_ACTIVE_WINDOW is not set), "
+        "recording it as unknown"
+    ]
+
+
+def test_window_without_class_is_logged_once(xlib, caplog):
+    window = FakeWindow(parent=FakeWindow(parent=None))
+
+    for _ in range(3):
+        assert xlib.get_window_class(window) == "unknown"
+
+    assert len(caplog.records) == 1
+
+
+def test_undecodable_title_is_logged_once_and_not_quoted(xlib, caplog):
+    title = SimpleNamespace(format=8, value=b"my secret \xff title")
+    window = SimpleNamespace(get_full_property=lambda *_: title)
+
+    for _ in range(3):
+        assert xlib.get_window_name(window) == "my secret  title"
+
+    assert len(caplog.records) == 1
+    assert "secret" not in caplog.text

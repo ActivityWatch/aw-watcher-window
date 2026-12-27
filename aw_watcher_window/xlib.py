@@ -1,4 +1,5 @@
 import logging
+from functools import lru_cache
 from typing import Optional
 
 import Xlib
@@ -20,12 +21,26 @@ NET_WM_NAME = display.intern_atom("_NET_WM_NAME")
 UTF8_STRING = display.intern_atom("UTF8_STRING")
 
 
+@lru_cache(maxsize=None)
+def _warn_once(message: str) -> None:
+    """
+    Log a warning the first time it comes up.
+
+    The active window is polled every second, and most of what is reported here
+    stays true for as long as a window is active, or for the whole session.
+    """
+    logger.warning(message)
+
+
 def _get_current_window_id() -> Optional[int]:
     atom = display.get_atom("_NET_ACTIVE_WINDOW")
     window_prop = screen.root.get_full_property(atom, X.AnyPropertyType)
 
     if window_prop is None:
-        logger.warning("window_prop was None")
+        _warn_once(
+            "The window manager reports no active window (_NET_ACTIVE_WINDOW is not set), "
+            "recording it as unknown"
+        )
         return None
 
     # window_prop may contain more than one value, but it seems that it's always the first we want.
@@ -69,7 +84,7 @@ def get_window_name(window: Window) -> str:
     try:
         d = window.get_full_property(NET_WM_NAME, UTF8_STRING)
     except Xlib.error.XError as e:
-        logger.warning(
+        _warn_once(
             f"Unable to get window property NET_WM_NAME, got a {type(e).__name__} exception from Xlib"
         )
         # I strongly suspect window.get_wm_name() will also fail and we should return "unknown" right away.
@@ -84,7 +99,7 @@ def get_window_name(window: Window) -> str:
             elif isinstance(r, str):
                 return r
             else:
-                logger.warning(
+                _warn_once(
                     "I don't think this case will ever happen, but not sure so leaving this message here just in case."
                 )
                 return r.decode("latin1")  # WM_NAME with type=STRING.
@@ -102,8 +117,9 @@ def get_window_name(window: Window) -> str:
         try:
             return d.value.decode("utf8")
         except UnicodeError:
-            logger.warning(
-                f"Failed to decode one or more characters which will be skipped, bytes are: {d.value}"
+            # Without the title itself, which may be one the user excludes.
+            _warn_once(
+                "Failed to decode one or more characters of a window title, skipping them"
             )
             if isinstance(d.value, bytes):
                 return d.value.decode("utf8", "ignore")
@@ -117,12 +133,12 @@ def get_window_class(window: Window) -> str:
     try:
         cls = window.get_wm_class()
     except Xlib.error.BadWindow:
-        logger.warning("Unable to get window class, got a BadWindow exception.")
+        _warn_once("Unable to get window class, got a BadWindow exception.")
 
     # TODO: Is this needed?
     # nikanar: Indeed, it seems that it is. But it would be interesting to see how often this succeeds, and if it is low, maybe fail earlier.
     if not cls:
-        logger.warning("Code made an unclear branch")
+        _warn_once("A window has no class (WM_CLASS), looking at its parent windows")
         try:
             window = window.query_tree().parent
         except Xlib.error.BadWindow:
@@ -134,7 +150,7 @@ def get_window_class(window: Window) -> str:
             # )
             return "unknown"
         except Xlib.error.XError as e:
-            logger.warning(
+            _warn_once(
                 f"Unable to get window query_tree().parent, got a {type(e).__name__} exception from Xlib"
             )
             return "unknown"
