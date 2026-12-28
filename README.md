@@ -37,9 +37,10 @@ Add `[[aw-watcher-window.privacy_filter]]` entries to your config file
 (`~/.config/activitywatch/aw-watcher-window/aw-watcher-window.toml`):
 
 ```toml
-# Drop events from private-browsing windows entirely
+# Drop private windows of Firefox ("Private Browsing") and Edge ("[InPrivate]").
+# Chrome doesn't mark their titles on Windows and Linux, see below.
 [[aw-watcher-window.privacy_filter]]
-pattern = "(?i)private browsing|incognito"
+pattern = "(?i)private browsing|inprivate"
 action  = "drop"
 
 # Redact window titles that contain sensitive account information
@@ -75,6 +76,8 @@ action      = "rewrite"
 replacement = ""
 app         = "firefox"
 ```
+
+**Private windows in Chrome:** on Windows and Linux, their titles look like those of normal windows, so no rule can match them (`incognito` matches only the empty new tab). Open them with a fixed name instead: `chrome --incognito --window-name="Private window"`. Only that name is recorded then, not the page titles. On macOS the default watcher recognizes them by itself.
 
 Rule fields:
 - `pattern` — Python `re` regex (case-insensitive flag supported via `(?i)`)
