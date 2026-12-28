@@ -135,6 +135,37 @@ REPEATED_ERROR_SUMMARY_EVERY = 100
 _MAX_SEEN_ERRORS = 50
 
 
+# Signs that an exclude entry is a regular expression, or that its meaning as plain
+# text isn't clear: "*banks?*" or "*bank*, *paypal*".
+_NOT_PLAIN_TEXT = re.compile(r"[\\|^$()\[\]{}?,;]|\.[*+]")
+# `++` and `*+` are an error before Python 3.11 and "possessive" since then: there and
+# in the Swift helper, "notepad++.exe" is valid and never matches Notepad++.
+_POSSESSIVE = re.compile(r"[*+]\+")
+
+
+def exclude_entry_to_regex(entry):
+    """
+    Return the regular expression for an entry of exclude_titles or exclude_apps.
+
+    Many people write names there. "notepad++.exe" and "*bank*" are no usable regular
+    expressions, but it is clear what they mean. Only such entries are read as plain
+    text, in which * stands for anything. All others are returned as they are, also
+    broken ones, and those still stop the watcher: guessing wrong would record what
+    somebody wanted to keep out.
+    """
+    if _NOT_PLAIN_TEXT.search(entry):
+        return entry
+    if not _POSSESSIVE.search(entry):
+        try:
+            re.compile(entry)
+            return entry
+        except re.error:
+            pass
+    # Without the entry: logs get shared, and it may name what must stay private.
+    logger.info("Reading an exclude entry as plain text, not as a regular expression")
+    return ".*".join(re.escape(part) for part in re.split(r"\*+", entry))
+
+
 def try_compile_regex(pattern):
     # Case-insensitive to match the Swift helper's .caseInsensitive patterns,
     # so the same config yields the same exclusion behavior on every platform.
@@ -166,6 +197,18 @@ def main():
         log_stderr=True,
         log_file=True,
     )
+
+    # Here and not where the patterns are compiled: the Swift helper gets them too.
+    args.exclude_titles = [
+        exclude_entry_to_regex(title)
+        for title in args.exclude_titles
+        if title is not None
+    ]
+    args.exclude_apps = [
+        exclude_entry_to_regex(app)
+        for app in (args.exclude_apps or [])
+        if app is not None
+    ]
 
     if sys.platform.startswith("linux"):
         # Warn about Wayland *before* the DISPLAY check so pure-Wayland users
@@ -251,16 +294,8 @@ def main():
                 poll_time=args.poll_time,
                 strategy=args.strategy,
                 exclude_title=args.exclude_title,
-                exclude_titles=[
-                    try_compile_regex(title)
-                    for title in args.exclude_titles
-                    if title is not None
-                ],
-                exclude_apps=[
-                    try_compile_regex(app)
-                    for app in (args.exclude_apps or [])
-                    if app is not None
-                ],
+                exclude_titles=[try_compile_regex(t) for t in args.exclude_titles],
+                exclude_apps=[try_compile_regex(app) for app in args.exclude_apps],
                 research_category_map=research_category_map,
                 research_app_category_map=research_app_category_map,
                 privacy_filter_rules=privacy_filter_rules,
