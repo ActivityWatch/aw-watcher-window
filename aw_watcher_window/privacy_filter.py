@@ -8,9 +8,9 @@ Configure rules in ``~/.config/activitywatch/aw-watcher-window/aw-watcher-window
 
 .. code-block:: toml
 
-   # Drop events whose title matches a private-browsing pattern
+   # Drop private windows of Firefox and Edge (Chrome doesn't mark their titles)
    [[aw-watcher-window.privacy_filter]]
-   pattern = "(?i)private browsing|incognito"
+   pattern = "(?i)private browsing|inprivate"
    action  = "drop"
 
    # Redact window titles containing a banking domain
