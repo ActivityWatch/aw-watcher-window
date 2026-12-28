@@ -74,14 +74,14 @@ def parse_args():
         dest="exclude_titles",
         nargs='+',
         action="extend",
-        help="Exclude window titles by regular expression. Can specify multiple times."
+        help="Exclude window titles by name or regular expression. Can specify multiple times."
     )
     parser.add_argument(
         "--exclude-apps",
         dest="exclude_apps",
         nargs='+',
         action="extend",
-        help="Exclude apps/window classes by regular expression — matching windows are not logged at all."
+        help="Exclude apps/window classes by name or regular expression — matching windows are not logged at all."
     )
     parser.add_argument("--verbose", dest="verbose", action="store_true")
     parser.add_argument(

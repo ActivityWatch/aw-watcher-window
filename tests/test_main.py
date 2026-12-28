@@ -56,8 +56,8 @@ def test_research_mode_passes_map_to_macos_swift_strategy(monkeypatch):
             port=None,
             strategy="swift",
             exclude_title=False,
-            exclude_titles=[],
-            exclude_apps=[],
+            exclude_titles=["*bank*"],
+            exclude_apps=["notepad++.exe"],
             research_enabled=True,
             research_category_map={"youtube": "Youtube"},
             research_app_category_map={},
@@ -71,6 +71,13 @@ def test_research_mode_passes_map_to_macos_swift_strategy(monkeypatch):
         "--research-category",
         "youtube",
         "Youtube",
+    ]
+    # Names reach the Swift helper as regular expressions that match them
+    assert commands[0][5:9] == [
+        "--exclude-titles",
+        ".*bank.*",
+        "--exclude-apps",
+        r"notepad\+\+\.exe",
     ]
 
 
@@ -303,6 +310,41 @@ def test_try_compile_regex_exits_on_invalid_pattern():
         main_module.try_compile_regex("[")
 
 
+@pytest.mark.parametrize(
+    "entry, regex, matches, leaves",
+    [
+        ("notepad++.exe", r"notepad\+\+\.exe", "Notepad++.exe", "notepaddd.exe"),
+        ("c++", r"c\+\+", "Learn C++ - Firefox", "Calculator"),
+        ("*bank*", ".*bank.*", "My Bank - Firefox", "report.txt"),
+        ("**bank**", ".*bank.*", "My Bank - Firefox", "report.txt"),
+        ("*.kdbx", r".*\.kdbx", "vault.kdbx - KeePassXC", "vault_kdbx"),
+    ],
+)
+def test_exclude_entry_written_as_plain_text(entry, regex, matches, leaves):
+    # The exact result, since "c++" is valid but wrong from Python 3.11 on
+    assert main_module.exclude_entry_to_regex(entry) == regex
+    pattern = main_module.try_compile_regex(regex)
+    assert pattern.search(matches)
+    assert not pattern.search(leaves)
+
+
+@pytest.mark.parametrize(
+    "entry", ["KeePassXC", "loginwindow", r"notepad\+\+", "bank|paypal", "^Secret.*x$"]
+)
+def test_exclude_entry_that_is_a_regex_stays_as_it_is(entry):
+    assert main_module.exclude_entry_to_regex(entry) == entry
+
+
+@pytest.mark.parametrize(
+    "entry",
+    ["(bank|paypal", "[", "*bank.*", "bank\\", "*banks?*", "?bank", "*bank*, *paypal*"],
+)
+def test_unclear_exclude_entry_still_stops_the_watcher(entry):
+    """Guessing at these could record what somebody wanted to keep out."""
+    with pytest.raises(SystemExit):
+        main_module.try_compile_regex(main_module.exclude_entry_to_regex(entry))
+
+
 def _run_heartbeat_loop(monkeypatch, windows, **kwargs):
     """Drive heartbeat_loop over a fixed window sequence, then stop it."""
     heartbeats = []
@@ -472,6 +514,7 @@ def test_swift_refuses_to_start_when_privacy_filter_configured(monkeypatch):
             strategy="swift",
             exclude_title=False,
             exclude_titles=[],
+            exclude_apps=[],
             research_enabled=False,
             research_category_map={},
             research_app_category_map={},
@@ -541,6 +584,7 @@ def test_swift_refuses_to_start_when_configured_rules_are_all_invalid(monkeypatc
             strategy="swift",
             exclude_title=False,
             exclude_titles=[],
+            exclude_apps=[],
             research_enabled=False,
             research_category_map={},
             research_app_category_map={},
