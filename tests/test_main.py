@@ -328,6 +328,13 @@ def test_exclude_entry_written_as_plain_text(entry, regex, matches, leaves):
     assert not pattern.search(leaves)
 
 
+def test_log_does_not_name_the_excluded_words(caplog):
+    with caplog.at_level("DEBUG", logger="aw_watcher_window.main"):
+        main_module.exclude_entry_to_regex("*private-client*")
+    assert "plain text" in caplog.text
+    assert "private-client" not in caplog.text
+
+
 @pytest.mark.parametrize(
     "entry", ["KeePassXC", "loginwindow", r"notepad\+\+", "bank|paypal", "^Secret.*x$"]
 )

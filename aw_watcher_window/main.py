@@ -161,7 +161,8 @@ def exclude_entry_to_regex(entry):
             return entry
         except re.error:
             pass
-    logger.info(f"Reading the exclude entry {entry!r} as plain text")
+    # Without the entry: logs get shared, and it may name what must stay private.
+    logger.info("Reading an exclude entry as plain text, not as a regular expression")
     return ".*".join(re.escape(part) for part in re.split(r"\*+", entry))
 
 
