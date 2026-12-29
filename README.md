@@ -37,9 +37,10 @@ Add `[[aw-watcher-window.privacy_filter]]` entries to your config file
 (`~/.config/activitywatch/aw-watcher-window/aw-watcher-window.toml`):
 
 ```toml
-# Drop events from private-browsing windows entirely
+# Drop private windows of Firefox ("Private Browsing") and Edge ("[InPrivate]").
+# Chrome doesn't mark their titles on Windows and Linux, see below.
 [[aw-watcher-window.privacy_filter]]
-pattern = "(?i)private browsing|incognito"
+pattern = "(?i)private browsing|inprivate"
 action  = "drop"
 
 # Redact window titles that contain sensitive account information
@@ -54,13 +55,20 @@ pattern = "(?i)signal|whatsapp"
 field   = "app"            # optional; defaults to "title"
 action  = "drop"
 
+# Remove the dot that VS Code puts before the name of a file with unsaved changes
+[[aw-watcher-window.privacy_filter]]
+pattern     = "^\u25CF\\s*"
+action      = "rewrite"
+replacement = ""
+app         = "code"       # optional; restricts the rule to one application
+
 # Rewrite only Firefox titles: strip the browser suffix and trailing unread
 # counters, then leading counters; preserve numbers in the middle of a title
 [[aw-watcher-window.privacy_filter]]
-pattern     = "(\\s*\\(\\d+\\+?\\)|\\s*[-—] Mozilla Firefox)+$"
+pattern     = "(\\s*\\(\\d+\\+?\\)|\\s*[-\u2014] Mozilla Firefox)+$"
 action      = "rewrite"
 replacement = ""
-app         = "firefox"    # optional; restricts the rule to one application
+app         = "firefox"
 
 [[aw-watcher-window.privacy_filter]]
 pattern     = "^(\\(\\d+\\+?\\)\\s*)+"
@@ -69,14 +77,18 @@ replacement = ""
 app         = "firefox"
 ```
 
+**Private windows in Chrome:** on Windows and Linux, their titles look like those of normal windows, so no rule can match them (`incognito` matches only the empty new tab). Open them with a fixed name instead: `chrome --incognito --window-name="Private window"`. Only that name is recorded then, not the page titles. On macOS the default watcher recognizes them by itself.
+
 Rule fields:
 - `pattern` — Python `re` regex (case-insensitive flag supported via `(?i)`)
 - `field` — window-event field to match against (`"title"` by default; use `"app"` to match on application name)
 - `action` — `"drop"` (discard the event), `"redact"` (replace the field value) or `"rewrite"` (apply `pattern.sub(replacement, value)` so the rest of the value survives)
 - `replacement` — string to use when redacting (defaults to `"excluded"`); required, and may be empty, for `"rewrite"`
-- `app` — optional application scope: the rule only applies to events whose `app` matches (case-insensitive)
+- `app` — optional application scope: the rule only applies to events whose `app` matches (case-insensitive; `"firefox"` also matches `firefox.exe`, its name on Windows)
 
 Rules are applied in order. A `"drop"` rule exits immediately — subsequent rules are not evaluated for that event.
+
+The first rule does not match Chrome, Chromium or Brave incognito windows under `--strategy jxa`. There the watcher sends those windows with an empty title and no URL, keeping the app name and `incognito = true`. A rule cannot drop them by the `incognito` field, because rules only match text. Nor does the first rule cover Safari private windows under `jxa`: the watcher cannot detect them and sends their page title and URL.
 
 > **macOS note**: The default `swift` strategy sends heartbeats from a separate binary and cannot apply these rules. If `privacy_filter` is configured, the watcher **refuses to start** under `--strategy swift` so titles are not leaked. Use `--strategy jxa` or `--strategy applescript` on macOS.
 

@@ -72,11 +72,15 @@ switch(appName) {
   case "Brave Browser":
     try {
       var activeWindow = Application(appName).windows[0];
-      var activeTab = activeWindow.activeTab();
-
-      url = activeTab.url();
-      title = activeTab.name();
       incognito = activeWindow.mode() === 'incognito';
+      if (incognito) {
+        // Like the swift helper, send neither the URL nor the title.
+        title = "";
+      } else {
+        var activeTab = activeWindow.activeTab();
+        url = activeTab.url();
+        title = activeTab.name();
+      }
     } catch (e) {
       // Discard partial browser reads before using an Accessibility title.
       url = undefined;

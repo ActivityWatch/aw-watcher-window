@@ -8,9 +8,9 @@ Configure rules in ``~/.config/activitywatch/aw-watcher-window/aw-watcher-window
 
 .. code-block:: toml
 
-   # Drop events whose title matches a private-browsing pattern
+   # Drop private windows of Firefox and Edge (Chrome doesn't mark their titles)
    [[aw-watcher-window.privacy_filter]]
-   pattern = "(?i)private browsing|incognito"
+   pattern = "(?i)private browsing|inprivate"
    action  = "drop"
 
    # Redact window titles containing a banking domain
@@ -19,10 +19,17 @@ Configure rules in ``~/.config/activitywatch/aw-watcher-window/aw-watcher-window
    action      = "redact"
    replacement = "REDACTED"   # optional; defaults to "excluded"
 
+   # Remove the dot that VS Code puts before the name of a file with unsaved changes
+   [[aw-watcher-window.privacy_filter]]
+   pattern     = "^\u25CF\\s*"
+   action      = "rewrite"
+   replacement = ""
+   app         = "code"
+
    # Rewrite only Firefox titles: strip the browser suffix and trailing unread
    # counters, then leading counters; preserve numbers in the middle of a title
    [[aw-watcher-window.privacy_filter]]
-   pattern     = "(\\s*\\(\\d+\\+?\\)|\\s*[-—] Mozilla Firefox)+$"
+   pattern     = "(\\s*\\(\\d+\\+?\\)|\\s*[-\u2014] Mozilla Firefox)+$"
    action      = "rewrite"
    replacement = ""
    app         = "firefox"
@@ -42,7 +49,8 @@ Rule fields:
   replacement -- Replacement string for ``"redact"`` (default: ``"excluded"``).
                  Required and may be empty for ``"rewrite"``.
   app         -- Optional application scope: the rule only touches events whose
-                 ``app`` field matches exactly (case-insensitive).
+                 ``app`` field matches exactly (case-insensitive, and
+                 ``"firefox"`` is also ``firefox.exe``, its name on Windows).
 
 macOS note: the default ``swift`` strategy cannot apply these rules (it
 sends heartbeats from a separate binary). The watcher refuses to start
@@ -59,6 +67,12 @@ from .unicode_forms import composed, found_in, replace_in
 logger = logging.getLogger(__name__)
 
 _VALID_ACTIONS = frozenset({"drop", "redact", "rewrite"})
+
+
+def _app_key(name: str) -> str:
+    """The app name as rules compare it, the same for ``firefox`` and ``Firefox.exe``."""
+    name = composed(name).lower()
+    return name[: -len(".exe")] if name.endswith(".exe") else name
 
 
 def compile_privacy_rules(raw_rules: list) -> list:
@@ -79,7 +93,10 @@ def compile_privacy_rules(raw_rules: list) -> list:
             continue
 
         try:
-            pattern = re.compile(pattern_str)
+            # DOTALL: `.` also matches a line break, so a rule such as
+            # `^Private .*$` written for the whole title also sees a title
+            # with one (same as aw-server and aw-server-rust).
+            pattern = re.compile(pattern_str, re.DOTALL)
         except (re.error, TypeError) as exc:
             logger.error(
                 "privacy_filter: invalid regex %r — %s — rule skipped", pattern_str, exc
@@ -175,10 +192,7 @@ def apply_privacy_filters(window: dict, rules: list) -> Optional[dict]:
         app = rule.get("app")
         if app is not None:
             event_app = result.get("app")
-            if (
-                not isinstance(event_app, str)
-                or composed(event_app).lower() != composed(app).lower()
-            ):
+            if not isinstance(event_app, str) or _app_key(event_app) != _app_key(app):
                 continue
         if rule["action"] == "rewrite":
             if found_in(rule["pattern"], value):
