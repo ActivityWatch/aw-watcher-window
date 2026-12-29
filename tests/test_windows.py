@@ -125,6 +125,8 @@ def test_current_window_keeps_frame_host_when_child_lookup_fails(monkeypatch, wi
 
 
 def test_app_name_of_a_program_run_as_administrator(monkeypatch, windows):
+    from aw_watcher_window.lib import get_current_window_windows
+
     # Windows grants an ordinary process only this right on such a program.
     query_limited_information = 0x1000
 
@@ -142,13 +144,18 @@ def test_app_name_of_a_program_run_as_administrator(monkeypatch, windows):
     monkeypatch.setattr(
         windows.win32process, "GetModuleFileNameEx", lambda process, _: r"C:\a\Game.exe"
     )
-    monkeypatch.setattr(windows, "_wmi", fail, raising=False)
-    assert windows.get_app_name(FRAME) == "Game.exe"
+    monkeypatch.setattr(windows, "_wmi", fail)
+    monkeypatch.setattr(windows, "get_active_window_handle", lambda: FRAME)
+    monkeypatch.setattr(windows, "get_window_title", lambda hwnd: "A game")
+    # A refused OpenProcess would go on to WMI, and end as "unknown".
+    assert get_current_window_windows() == {"app": "Game.exe", "title": "A game"}
 
 
 def test_app_name_from_windows_itself(monkeypatch, windows):
     _fake_windows(monkeypatch, windows, children=[], owners={FRAME: os.getpid()})
-    assert windows.get_app_name(FRAME).lower() == "python.exe"
+    assert (
+        windows.get_app_name(FRAME).lower() == os.path.basename(sys.executable).lower()
+    )
 
 
 def test_starts_and_records_without_wmi(monkeypatch, windows):
