@@ -130,3 +130,23 @@ func mergePulsetime(secondsSinceLastSent: TimeInterval?) -> TimeInterval? {
   }
   return seconds > maxMergeGap ? nil : seconds + 1
 }
+
+/// The regular expressions for an entry of exclude_titles or exclude_apps.
+///
+/// macOS stores "é" in file names, and so in window titles, as a letter and a separate
+/// mark, while a keyboard types one character. Entry and title are compared composed and
+/// as they came: what an existing entry keeps out must stay out.
+func exclusionRegexes(_ entry: String) throws -> [NSRegularExpression] {
+  let asItCame = try NSRegularExpression(pattern: entry, options: [.caseInsensitive])
+  // No error here: composing can move the end of a range like [x-y] before its start.
+  let composed = try? NSRegularExpression(
+    pattern: entry.precomposedStringWithCanonicalMapping, options: [.caseInsensitive])
+  return [asItCame, composed].compactMap { $0 }
+}
+
+func anyPattern(_ patterns: [NSRegularExpression], matches text: String) -> Bool {
+  return [text, text.precomposedStringWithCanonicalMapping].contains { form in
+    let range = NSRange(form.startIndex..<form.endIndex, in: form)
+    return patterns.contains { $0.firstMatch(in: form, options: [], range: range) != nil }
+  }
+}

@@ -54,6 +54,8 @@ import logging
 import re
 from typing import Optional
 
+from .unicode_forms import composed, found_in, replace_in
+
 logger = logging.getLogger(__name__)
 
 _VALID_ACTIONS = frozenset({"drop", "redact", "rewrite"})
@@ -173,18 +175,21 @@ def apply_privacy_filters(window: dict, rules: list) -> Optional[dict]:
         app = rule.get("app")
         if app is not None:
             event_app = result.get("app")
-            if not isinstance(event_app, str) or event_app.lower() != app.lower():
+            if (
+                not isinstance(event_app, str)
+                or composed(event_app).lower() != composed(app).lower()
+            ):
                 continue
         if rule["action"] == "rewrite":
-            if rule["pattern"].search(value):
+            if found_in(rule["pattern"], value):
                 logger.debug(
                     "privacy_filter: rewriting field=%r matched %r",
                     field,
                     rule["pattern"].pattern,
                 )
-                result[field] = rule["pattern"].sub(rule["replacement"], value)
+                result[field] = replace_in(rule["pattern"], rule["replacement"], value)
             continue
-        if rule["pattern"].search(value):
+        if found_in(rule["pattern"], value):
             if rule["action"] == "drop":
                 logger.debug(
                     "privacy_filter: dropping event (field=%r matched %r)",

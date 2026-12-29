@@ -1,10 +1,11 @@
 """Exclusions must cover every field that identifies what they exclude."""
 
 import re
+import unicodedata
 
 import pytest
 
-from aw_watcher_window.main import transform_window
+from aw_watcher_window.main import transform_window, try_compile_regex
 from aw_watcher_window.privacy_filter import compile_privacy_rules
 
 
@@ -177,3 +178,104 @@ def test_redaction_for_another_app_does_not_uncover_an_excluded_title():
         privacy_filter_rules=compile_privacy_rules(rules),
     )
     assert result["title"] == "excluded"
+
+
+# ---------------------------------------------------------------------------
+# A keyboard types "ä" as one character, a file name on a Mac has two
+
+
+def _forms(word):
+    forms = [unicodedata.normalize(form, word) for form in ("NFC", "NFD")]
+    assert forms[0] != forms[1]
+    return forms
+
+
+@pytest.fixture(params=["Geh\u00e4lter", "\u7d66\u4e0e\u30c7\u30fc\u30bf", "\ubcf4\uace0\uc11c"])
+def forms(request):
+    return _forms(request.param)
+
+
+def _rules(pattern, **rule):
+    rules = compile_privacy_rules([{"pattern": pattern, **rule}])
+    assert len(rules) == 1
+    return rules
+
+
+def test_exclusions_see_accents_however_they_are_stored(forms):
+    for entry in forms:
+        pattern = try_compile_regex(entry)
+        for word in forms:
+            window = {"app": "Numbers", "title": f"{word} 2026.xlsx"}
+            result = transform_window(dict(window), exclude_titles=[pattern])
+            assert result["title"] == "excluded"
+            window = {"app": word, "title": "2026"}
+            assert transform_window(window, exclude_apps=[pattern]) is None
+
+
+def test_privacy_rules_see_accents_however_they_are_stored(forms):
+    for pattern in forms:
+        for word in forms:
+            window = {"app": "Numbers", "title": f"{word} 2026.xlsx"}
+
+            def title(**rule):
+                result = transform_window(
+                    dict(window), privacy_filter_rules=_rules(pattern, **rule)
+                )
+                return result and result["title"]
+
+            assert title(action="drop") is None
+            assert title(action="redact") == "excluded"
+            assert title(action="rewrite", replacement="X") == "X 2026.xlsx"
+
+
+def test_accents_that_no_rule_is_about_stay_as_stored():
+    title = "re\u0301sume\u0301 - Excel"
+    for rule, expected in [
+        ({"pattern": "bank", "action": "drop"}, title),
+        ({"pattern": " - Excel$", "action": "rewrite", "replacement": ""}, title[:-8]),
+    ]:
+        window = {"app": "Excel", "title": title}
+        result = transform_window(window, privacy_filter_rules=_rules(**rule))
+        assert result["title"] == expected
+
+
+KEPT_OUT_TODAY = [
+    ("cafe", "cafe\u0301"),
+    ("\\u0301", "cafe\u0301"),
+    # Rules with separate marks, such as one pasted from a file name
+    ("cafe\u0301?$", "cafe"),
+    ("\u1112\u1161", "\u1112\u1161\u11ab\u1100\u116e\u11a8"),
+    # The composed forms of these are no valid range
+    ("[\uf900-\ufa6d]", "\uf900"),
+]
+
+
+@pytest.mark.parametrize("pattern, title", KEPT_OUT_TODAY)
+def test_what_a_rule_keeps_out_today_stays_out(pattern, title):
+    window = {"app": "Numbers", "title": title}
+    result = transform_window(dict(window), exclude_titles=[try_compile_regex(pattern)])
+    assert result["title"] == "excluded"
+    rules = _rules(pattern, action="drop")
+    assert transform_window(dict(window), privacy_filter_rules=rules) is None
+
+
+@pytest.mark.parametrize(
+    "pattern, replacement, title, expected",
+    [
+        # The whole match is the same in both forms, the group is not
+        (r"^(.*?)( - Geh\u00e4lter.*)?$", r"\1", "Numbers - Geha\u0308lter 26", "Numbers"),
+        # What only one form finds is replaced as well
+        (r"cafe|Geh\u00e4lter", "X", "cafe Geha\u0308lter", "X X"),
+        (r"^\(\d+\) ", "", "(1) (2) cafe\u0301", "(2) cafe\u0301"),
+    ],
+)
+def test_rewrite_finds_accents_however_they_are_stored(pattern, replacement, title, expected):
+    rules = _rules(pattern, action="rewrite", replacement=replacement)
+    window = {"app": "Numbers", "title": title}
+    assert transform_window(window, privacy_filter_rules=rules)["title"] == expected
+
+
+def test_app_scope_sees_accents_however_they_are_stored():
+    typed, on_mac = _forms("Aper\u00e7u")
+    rules = _rules("bank", action="drop", app=typed)
+    assert transform_window({"app": on_mac, "title": "bank"}, privacy_filter_rules=rules) is None

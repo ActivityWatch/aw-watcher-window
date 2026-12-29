@@ -170,6 +170,28 @@ struct MacOSStateTests {
       mergePulsetime(secondsSinceLastSent: 8 * 3600) == nil,
       "time asleep must stay a gap, not be credited to the last window"
     )
+    let accents = [
+      ("Geh\u{e4}lter", "Geha\u{308}lter"),
+      ("\u{7d66}\u{4e0e}\u{30c7}\u{30fc}\u{30bf}", "\u{7d66}\u{4e0e}\u{30c6}\u{3099}\u{30fc}\u{30bf}"),
+      ("\u{bcf4}\u{ace0}\u{c11c}", "\u{1107}\u{1169}\u{1100}\u{1169}\u{1109}\u{1165}"),
+    ]
+    for (typed, inFileName) in accents {
+      for pattern in [typed, inFileName] {
+        for word in [typed, inFileName] {
+          expect(
+            anyPattern(try! exclusionRegexes(pattern), matches: "\(word) 2026.xlsx"),
+            "an exclusion must match \(typed) however its accents are stored"
+          )
+        }
+      }
+      expect(!anyPattern(try! exclusionRegexes(typed), matches: "report.xlsx"), "other titles are kept")
+    }
+    for (entry, title) in [
+      ("CAFE", "cafe\u{301}"), ("^cafe\u{301}?$", "cafe"), ("\u{1112}\u{1161}", "\u{1112}\u{1161}\u{11ab}"),
+      ("[\u{f900}-\u{fa6d}]", "\u{f900}"),
+    ] {
+      expect(anyPattern(try! exclusionRegexes(entry), matches: title), "\(entry) must go on excluding \(title)")
+    }
     print("macOS foreground state tests passed")
   }
 }

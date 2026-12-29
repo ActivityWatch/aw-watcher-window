@@ -220,9 +220,9 @@ let encoder: JSONEncoder = {
   return encoder
 }()
 
-func compileExcludePattern(_ pattern: String) -> NSRegularExpression {
+func compileExcludePattern(_ pattern: String) -> [NSRegularExpression] {
   do {
-    return try NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
+    return try exclusionRegexes(pattern)
   } catch let regexError {
     error("Invalid regex pattern: \(pattern) — \(regexError.localizedDescription)")
     exit(1)
@@ -246,7 +246,7 @@ func parseOptionalArguments(_ arguments: ArraySlice<String>) {
         error("Missing value for --exclude-titles")
         exit(1)
       }
-      excludeTitlePatterns.append(compileExcludePattern(arguments[nextIndex]))
+      excludeTitlePatterns.append(contentsOf: compileExcludePattern(arguments[nextIndex]))
       index = arguments.index(after: nextIndex)
       continue
     }
@@ -257,7 +257,7 @@ func parseOptionalArguments(_ arguments: ArraySlice<String>) {
         error("Missing value for --exclude-apps")
         exit(1)
       }
-      excludeAppPatterns.append(compileExcludePattern(arguments[nextIndex]))
+      excludeAppPatterns.append(contentsOf: compileExcludePattern(arguments[nextIndex]))
       index = arguments.index(after: nextIndex)
       continue
     }
@@ -298,17 +298,11 @@ func parseOptionalArguments(_ arguments: ArraySlice<String>) {
 }
 
 func titleShouldBeExcluded(_ title: String) -> Bool {
-  let range = NSRange(title.startIndex..<title.endIndex, in: title)
-  return excludeTitlePatterns.contains { pattern in
-    pattern.firstMatch(in: title, options: [], range: range) != nil
-  }
+  return anyPattern(excludeTitlePatterns, matches: title)
 }
 
 func appShouldBeExcluded(_ app: String) -> Bool {
-  let range = NSRange(app.startIndex..<app.endIndex, in: app)
-  return excludeAppPatterns.contains { pattern in
-    pattern.firstMatch(in: app, options: [], range: range) != nil
-  }
+  return anyPattern(excludeAppPatterns, matches: app)
 }
 
 func isResearchBrowser(_ app: String) -> Bool {
