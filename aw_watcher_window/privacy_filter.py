@@ -62,6 +62,8 @@ import logging
 import re
 from typing import Optional
 
+from .unicode_forms import composed, found_in, replace_in
+
 logger = logging.getLogger(__name__)
 
 _VALID_ACTIONS = frozenset({"drop", "redact", "rewrite"})
@@ -69,7 +71,7 @@ _VALID_ACTIONS = frozenset({"drop", "redact", "rewrite"})
 
 def _app_key(name: str) -> str:
     """The app name as rules compare it, the same for ``firefox`` and ``Firefox.exe``."""
-    name = name.lower()
+    name = composed(name).lower()
     return name[: -len(".exe")] if name.endswith(".exe") else name
 
 
@@ -193,15 +195,15 @@ def apply_privacy_filters(window: dict, rules: list) -> Optional[dict]:
             if not isinstance(event_app, str) or _app_key(event_app) != _app_key(app):
                 continue
         if rule["action"] == "rewrite":
-            if rule["pattern"].search(value):
+            if found_in(rule["pattern"], value):
                 logger.debug(
                     "privacy_filter: rewriting field=%r matched %r",
                     field,
                     rule["pattern"].pattern,
                 )
-                result[field] = rule["pattern"].sub(rule["replacement"], value)
+                result[field] = replace_in(rule["pattern"], rule["replacement"], value)
             continue
-        if rule["pattern"].search(value):
+        if found_in(rule["pattern"], value):
             if rule["action"] == "drop":
                 logger.debug(
                     "privacy_filter: dropping event (field=%r matched %r)",

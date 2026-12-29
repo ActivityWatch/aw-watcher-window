@@ -298,17 +298,11 @@ func parseOptionalArguments(_ arguments: ArraySlice<String>) {
 }
 
 func titleShouldBeExcluded(_ title: String) -> Bool {
-  let range = NSRange(title.startIndex..<title.endIndex, in: title)
-  return excludeTitlePatterns.contains { pattern in
-    pattern.firstMatch(in: title, options: [], range: range) != nil
-  }
+  return anyPattern(excludeTitlePatterns, matches: title)
 }
 
 func appShouldBeExcluded(_ app: String) -> Bool {
-  let range = NSRange(app.startIndex..<app.endIndex, in: app)
-  return excludeAppPatterns.contains { pattern in
-    pattern.firstMatch(in: app, options: [], range: range) != nil
-  }
+  return anyPattern(excludeAppPatterns, matches: app)
 }
 
 func isResearchBrowser(_ app: String) -> Bool {

@@ -19,6 +19,7 @@ from .privacy_filter import apply_privacy_filters, compile_privacy_rules
 from .research_filter import transform as research_transform
 from .macos_cli import build_swift_command
 from .macos_permissions import background_ensure_permissions
+from .unicode_forms import found_in
 
 logger = logging.getLogger(__name__)
 
@@ -508,7 +509,7 @@ def transform_window(
     # It also runs before the privacy filter, so a rule that redacts the app
     # name can't hide the real app from exclude_apps.
     for pattern in exclude_apps or []:
-        if pattern.search(current_window.get("app", "")):
+        if found_in(pattern, current_window.get("app", "")):
             return None
 
     # Remember the title before privacy redaction can hide a match. Do not
@@ -524,7 +525,7 @@ def transform_window(
         # Keep exclusions on replacement names working too: redaction must
         # never turn an event that was excluded before into a logged event.
         for pattern in exclude_apps or []:
-            if pattern.search(current_window.get("app", "")):
+            if found_in(pattern, current_window.get("app", "")):
                 return None
 
     if research_category_map is not None:
@@ -535,13 +536,13 @@ def transform_window(
         )
 
     if exclude_title or any(
-        pattern.search(current_window["title"]) for pattern in exclude_titles or []
+        found_in(pattern, current_window["title"]) for pattern in exclude_titles or []
     ):
         current_window["title"] = "excluded"
         title_excluded = True
     else:
         title_excluded = any(
-            pattern.search(original_title) for pattern in exclude_titles or []
+            found_in(pattern, original_title) for pattern in exclude_titles or []
         )
         if title_excluded:
             # Only the original title matched. A redaction replaced all of it,
@@ -557,7 +558,7 @@ def transform_window(
             current_window["title"] = (
                 "excluded"
                 if title == original_title
-                or any(pattern.search(title) for pattern in exclude_titles or [])
+                or any(found_in(pattern, title) for pattern in exclude_titles or [])
                 else title
             )
 
