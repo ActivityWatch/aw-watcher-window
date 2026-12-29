@@ -175,22 +175,29 @@ struct MacOSStateTests {
       ("\u{7d66}\u{4e0e}\u{30c7}\u{30fc}\u{30bf}", "\u{7d66}\u{4e0e}\u{30c6}\u{3099}\u{30fc}\u{30bf}"),
       ("\u{bcf4}\u{ace0}\u{c11c}", "\u{1107}\u{1169}\u{1100}\u{1169}\u{1109}\u{1165}"),
     ]
+    func excludes(_ entry: String, _ title: String) -> Bool {
+      let pattern = try! NSRegularExpression(pattern: entry, options: [.caseInsensitive])
+      return anyPattern([pattern], matches: title)
+    }
     for (typed, inFileName) in accents {
       for pattern in [typed, inFileName] {
         for word in [typed, inFileName] {
           expect(
-            anyPattern(try! exclusionRegexes(pattern), matches: "\(word) 2026.xlsx"),
+            excludes(pattern, "\(word) 2026.xlsx"),
             "an exclusion must match \(typed) however its accents are stored"
           )
         }
       }
-      expect(!anyPattern(try! exclusionRegexes(typed), matches: "report.xlsx"), "other titles are kept")
+      expect(!excludes(typed, "report.xlsx"), "other titles are kept")
     }
     for (entry, title) in [
       ("CAFE", "cafe\u{301}"), ("^cafe\u{301}?$", "cafe"), ("\u{1112}\u{1161}", "\u{1112}\u{1161}\u{11ab}"),
       ("[\u{f900}-\u{fa6d}]", "\u{f900}"),
     ] {
-      expect(anyPattern(try! exclusionRegexes(entry), matches: title), "\(entry) must go on excluding \(title)")
+      expect(excludes(entry, title), "\(entry) must go on excluding \(title)")
+    }
+    for (entry, title) in [("^cafe\u{301}?$", "caf"), ("[\u{212a}-\u{212b}]", "report.xlsx")] {
+      expect(!excludes(entry, title), "\(entry) must not start to exclude \(title)")
     }
     print("macOS foreground state tests passed")
   }

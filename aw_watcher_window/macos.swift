@@ -220,9 +220,9 @@ let encoder: JSONEncoder = {
   return encoder
 }()
 
-func compileExcludePattern(_ pattern: String) -> [NSRegularExpression] {
+func compileExcludePattern(_ pattern: String) -> NSRegularExpression {
   do {
-    return try exclusionRegexes(pattern)
+    return try NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
   } catch let regexError {
     error("Invalid regex pattern: \(pattern) — \(regexError.localizedDescription)")
     exit(1)
@@ -246,7 +246,7 @@ func parseOptionalArguments(_ arguments: ArraySlice<String>) {
         error("Missing value for --exclude-titles")
         exit(1)
       }
-      excludeTitlePatterns.append(contentsOf: compileExcludePattern(arguments[nextIndex]))
+      excludeTitlePatterns.append(compileExcludePattern(arguments[nextIndex]))
       index = arguments.index(after: nextIndex)
       continue
     }
@@ -257,7 +257,7 @@ func parseOptionalArguments(_ arguments: ArraySlice<String>) {
         error("Missing value for --exclude-apps")
         exit(1)
       }
-      excludeAppPatterns.append(contentsOf: compileExcludePattern(arguments[nextIndex]))
+      excludeAppPatterns.append(compileExcludePattern(arguments[nextIndex]))
       index = arguments.index(after: nextIndex)
       continue
     }

@@ -131,22 +131,27 @@ func mergePulsetime(secondsSinceLastSent: TimeInterval?) -> TimeInterval? {
   return seconds > maxMergeGap ? nil : seconds + 1
 }
 
-/// The regular expressions for an entry of exclude_titles or exclude_apps.
+/// Whether an entry of exclude_titles or exclude_apps matches, however the accents are stored.
 ///
 /// macOS stores "é" in file names, and so in window titles, as a letter and a separate
-/// mark, while a keyboard types one character. Entry and title are compared composed and
-/// as they came: what an existing entry keeps out must stay out.
-func exclusionRegexes(_ entry: String) throws -> [NSRegularExpression] {
-  let asItCame = try NSRegularExpression(pattern: entry, options: [.caseInsensitive])
-  // No error here: composing can move the end of a range like [x-y] before its start.
-  let composed = try? NSRegularExpression(
-    pattern: entry.precomposedStringWithCanonicalMapping, options: [.caseInsensitive])
-  return [asItCame, composed].compactMap { $0 }
-}
-
+/// mark, while a keyboard types one character. The text is also compared as it came: what
+/// an existing entry keeps out must stay out.
+///
+/// The entry itself is never rewritten: composing "e\u{301}?" would make the "?" apply to
+/// the letter, and the ends of a range like [x-y] can move. So an entry with separate
+/// marks, such as one pasted from a file name, needs the text that way too.
 func anyPattern(_ patterns: [NSRegularExpression], matches text: String) -> Bool {
-  return [text, text.precomposedStringWithCanonicalMapping].contains { form in
+  func matches(_ pattern: NSRegularExpression, _ form: String) -> Bool {
     let range = NSRange(form.startIndex..<form.endIndex, in: form)
-    return patterns.contains { $0.firstMatch(in: form, options: [], range: range) != nil }
+    return pattern.firstMatch(in: form, options: [], range: range) != nil
+  }
+  let composed = text.precomposedStringWithCanonicalMapping
+  let decomposed = text.decomposedStringWithCanonicalMapping
+  return patterns.contains { pattern in
+    // Not ==, for which both forms of a letter are equal
+    let entryIsComposed = pattern.pattern.utf16.elementsEqual(
+      pattern.pattern.precomposedStringWithCanonicalMapping.utf16)
+    return matches(pattern, text) || matches(pattern, composed)
+      || (!entryIsComposed && matches(pattern, decomposed))
   }
 }

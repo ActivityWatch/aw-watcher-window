@@ -245,7 +245,7 @@ KEPT_OUT_TODAY = [
     # Rules with separate marks, such as one pasted from a file name
     ("cafe\u0301?$", "cafe"),
     ("\u1112\u1161", "\u1112\u1161\u11ab\u1100\u116e\u11a8"),
-    # The composed forms of these are no valid range
+    # The composed form of this is no valid range
     ("[\uf900-\ufa6d]", "\uf900"),
 ]
 
@@ -260,13 +260,34 @@ def test_what_a_rule_keeps_out_today_stays_out(pattern, title):
 
 
 @pytest.mark.parametrize(
+    "pattern, title",
+    # Composed, the first would find "caf" and the second every small letter
+    [("^cafe\u0301?$", "caf"), ("[\u212a-\u212b]", "report")],
+)
+def test_a_rule_with_separate_marks_finds_nothing_else(pattern, title):
+    window = {"app": "Numbers", "title": title}
+    result = transform_window(dict(window), exclude_titles=[try_compile_regex(pattern)])
+    assert result["title"] == title
+    rules = _rules(pattern, action="drop")
+    assert transform_window(dict(window), privacy_filter_rules=rules) == window
+
+
+@pytest.mark.parametrize(
     "pattern, replacement, title, expected",
     [
         # The whole match is the same in both forms, the group is not
         (r"^(.*?)( - Geh\u00e4lter.*)?$", r"\1", "Numbers - Geha\u0308lter 26", "Numbers"),
+        (r"^(.*?)( - Geh\u00e4lter.*)? - Excel$", r"\1", "N - Geha\u0308lter 26 - Excel", "N"),
         # What only one form finds is replaced as well
         (r"cafe|Geh\u00e4lter", "X", "cafe Geha\u0308lter", "X X"),
         (r"^\(\d+\) ", "", "(1) (2) cafe\u0301", "(2) cafe\u0301"),
+        # Nothing is replaced twice
+        (r"(foo|caf\u00e9)", r"[\1]", "foo cafe\u0301", "[foo] [caf\u00e9]"),
+        (r"^\(\d+\) |e", "", "(1) (2) cafe\u0301", "(2) caf\u0301"),
+        # What was rewritten before still is, also where the composed title has a shorter match
+        (r"cafe.*|c", "", "cafe\u0301 secret", ""),
+        # The rest stays as it came
+        (r"Geh\u00e4lter|cafe", "X", "re\u0301sume\u0301 Geha\u0308lter cafe", "re\u0301sume\u0301 X X"),
     ],
 )
 def test_rewrite_finds_accents_however_they_are_stored(pattern, replacement, title, expected):
