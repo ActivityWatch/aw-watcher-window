@@ -299,13 +299,13 @@ def test_app_scope_is_still_exact(event_app):
     assert apply_privacy_filters(window, rules) == window
 
 
-@pytest.mark.parametrize("app", ["Code.exe", "Code", "code"])
+@pytest.mark.parametrize("event_app", ["Code.exe", "Code", "code"])
 @pytest.mark.parametrize("source", ["readme", "module"])
-def test_documented_vscode_rule_removes_the_unsaved_dot(source, app):
+def test_documented_vscode_rule_removes_the_unsaved_dot(source, event_app):
     rules = compile_privacy_rules(_documented_rules(source))
-    window = {"app": app, "title": "\u25cf main.py - project - Visual Studio Code"}
+    window = {"app": event_app, "title": "\u25cf main.py - project - Visual Studio Code"}
     result = apply_privacy_filters(window, rules)
-    assert result == {"app": app, "title": "main.py - project - Visual Studio Code"}
+    assert result == {"app": event_app, "title": "main.py - project - Visual Studio Code"}
 
 
 @pytest.mark.parametrize("source", ["readme", "module"])
