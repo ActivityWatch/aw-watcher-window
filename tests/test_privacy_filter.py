@@ -243,6 +243,21 @@ def test_compile_rewrite_rule():
     assert rules[0]["app"] is None
 
 
+def _documented_example(source):
+    # Load the actual examples so regex copies in tests cannot mask doc drift.
+    if source == "readme":
+        text = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+        return text.split("```toml\n", 1)[1].split("```", 1)[0]
+    text = privacy_filter.__doc__.split(".. code-block:: toml\n", 1)[1]
+    return dedent(text.split("Rule fields:", 1)[0])
+
+
+def _documented_rules(source, start=""):
+    example = _documented_example(source)
+    example = example[example.index(start) :]
+    return tomlkit.parse(example)["aw-watcher-window"]["privacy_filter"]
+
+
 @pytest.mark.parametrize("source", ["readme", "module"])
 @pytest.mark.parametrize(
     "title, expected",
@@ -256,17 +271,7 @@ def test_compile_rewrite_rule():
     ],
 )
 def test_documented_rewrite_rules(source, title, expected):
-    # Load the actual examples so regex copies in tests cannot mask doc drift.
-    if source == "readme":
-        text = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
-        example = text.split("# Rewrite only Firefox titles", 1)[1].split("```", 1)[0]
-    else:
-        text = privacy_filter.__doc__
-        example = dedent(
-            text.split("# Rewrite only Firefox titles", 1)[1].split("Rule fields:", 1)[0]
-        )
-    example = example.split("\n", 1)[1]
-    raw = tomlkit.parse(example)["aw-watcher-window"]["privacy_filter"]
+    raw = _documented_rules(source, start="# Rewrite only Firefox titles")
     rules = compile_privacy_rules(raw)
     assert rules
     window = {"app": "Firefox", "title": title}
@@ -383,3 +388,37 @@ def test_rewrite_input_not_mutated(rewrite_rule):
     window = {"app": "Firefox", "title": "GitHub - Mozilla Firefox"}
     apply_privacy_filters(window, rewrite_rule)
     assert window["title"] == "GitHub - Mozilla Firefox"
+
+
+# ---------------------------------------------------------------------------
+# the same rule on Windows, where the app is recorded as "firefox.exe"
+
+
+@pytest.mark.parametrize("rule_app", ["firefox", "firefox.exe", "Firefox.EXE"])
+@pytest.mark.parametrize("event_app", ["firefox", "Firefox", "firefox.exe"])
+def test_app_scope_ignores_exe(rule_app, event_app):
+    rules = compile_privacy_rules([{"pattern": "Inbox", "action": "drop", "app": rule_app}])
+    assert apply_privacy_filters({"app": event_app, "title": "Inbox"}, rules) is None
+
+
+@pytest.mark.parametrize("event_app", ["firefox2.exe", "myfirefox.exe", "firefox.exe.bak", ".exe"])
+def test_app_scope_is_still_exact(event_app):
+    rules = compile_privacy_rules([{"pattern": "Inbox", "action": "drop", "app": "firefox"}])
+    window = {"app": event_app, "title": "Inbox"}
+    assert apply_privacy_filters(window, rules) == window
+
+
+@pytest.mark.parametrize("app", ["Code.exe", "Code", "code"])
+@pytest.mark.parametrize("source", ["readme", "module"])
+def test_documented_vscode_rule_removes_the_unsaved_dot(source, app):
+    rules = compile_privacy_rules(_documented_rules(source))
+    window = {"app": app, "title": "\u25cf main.py - project - Visual Studio Code"}
+    result = apply_privacy_filters(window, rules)
+    assert result == {"app": app, "title": "main.py - project - Visual Studio Code"}
+
+
+@pytest.mark.parametrize("source", ["readme", "module"])
+def test_documented_rules_are_ascii(source):
+    # The config file is read in the system's encoding on Windows (aw-core#255),
+    # where a pasted dot or dash is misread or stops the watcher.
+    assert _documented_example(source).isascii()

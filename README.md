@@ -54,13 +54,20 @@ pattern = "(?i)signal|whatsapp"
 field   = "app"            # optional; defaults to "title"
 action  = "drop"
 
+# Remove the dot that VS Code puts before the name of a file with unsaved changes
+[[aw-watcher-window.privacy_filter]]
+pattern     = "^\u25CF\\s*"
+action      = "rewrite"
+replacement = ""
+app         = "code"       # optional; restricts the rule to one application
+
 # Rewrite only Firefox titles: strip the browser suffix and trailing unread
 # counters, then leading counters; preserve numbers in the middle of a title
 [[aw-watcher-window.privacy_filter]]
-pattern     = "(\\s*\\(\\d+\\+?\\)|\\s*[-—] Mozilla Firefox)+$"
+pattern     = "(\\s*\\(\\d+\\+?\\)|\\s*[-\u2014] Mozilla Firefox)+$"
 action      = "rewrite"
 replacement = ""
-app         = "firefox"    # optional; restricts the rule to one application
+app         = "firefox"
 
 [[aw-watcher-window.privacy_filter]]
 pattern     = "^(\\(\\d+\\+?\\)\\s*)+"
@@ -74,7 +81,7 @@ Rule fields:
 - `field` — window-event field to match against (`"title"` by default; use `"app"` to match on application name)
 - `action` — `"drop"` (discard the event), `"redact"` (replace the field value) or `"rewrite"` (apply `pattern.sub(replacement, value)` so the rest of the value survives)
 - `replacement` — string to use when redacting (defaults to `"excluded"`); required, and may be empty, for `"rewrite"`
-- `app` — optional application scope: the rule only applies to events whose `app` matches (case-insensitive)
+- `app` — optional application scope: the rule only applies to events whose `app` matches (case-insensitive; `"firefox"` also matches `firefox.exe`, its name on Windows)
 
 Rules are applied in order. A `"drop"` rule exits immediately — subsequent rules are not evaluated for that event.
 
