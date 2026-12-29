@@ -1,3 +1,5 @@
+import importlib
+import os
 import sys
 
 import pytest
@@ -120,3 +122,55 @@ def test_current_window_keeps_frame_host_when_child_lookup_fails(monkeypatch, wi
     )
     monkeypatch.setattr(windows, "get_uwp_app_window", fail)
     assert get_current_window_windows()["app"] == "ApplicationFrameHost.exe"
+
+
+def test_app_name_of_a_program_run_as_administrator(monkeypatch, windows):
+    from aw_watcher_window.lib import get_current_window_windows
+
+    # Windows grants an ordinary process only this right on such a program.
+    query_limited_information = 0x1000
+
+    def open_process(access, inherit, pid):
+        if access != query_limited_information:
+            raise OSError(5, "OpenProcess", "Access is denied.")
+        return pid
+
+    def fail():
+        raise AssertionError("should not need WMI")
+
+    _fake_windows(monkeypatch, windows, children=[], owners={FRAME: 300})
+    monkeypatch.setattr(windows.win32api, "OpenProcess", open_process)
+    monkeypatch.setattr(windows.win32api, "CloseHandle", lambda process: None)
+    monkeypatch.setattr(
+        windows.win32process, "GetModuleFileNameEx", lambda process, _: r"C:\a\Game.exe"
+    )
+    monkeypatch.setattr(windows, "_wmi", fail)
+    monkeypatch.setattr(windows, "get_active_window_handle", lambda: FRAME)
+    monkeypatch.setattr(windows, "get_window_title", lambda hwnd: "A game")
+    # A refused OpenProcess would go on to WMI, and end as "unknown".
+    assert get_current_window_windows() == {"app": "Game.exe", "title": "A game"}
+
+
+def test_app_name_from_windows_itself(monkeypatch, windows):
+    _fake_windows(monkeypatch, windows, children=[], owners={FRAME: os.getpid()})
+    assert (
+        windows.get_app_name(FRAME).lower() == os.path.basename(sys.executable).lower()
+    )
+
+
+def test_starts_and_records_without_wmi(monkeypatch, windows):
+    # `import wmi` itself connects to the service, and fails where it is disabled.
+    monkeypatch.setitem(sys.modules, "wmi", None)
+    windows = importlib.reload(windows)
+
+    from aw_watcher_window.lib import get_current_window_windows
+
+    def denied(hwnd):
+        raise OSError(5, "OpenProcess", "Access is denied.")
+
+    monkeypatch.setattr(windows, "get_active_window_handle", lambda: FRAME)
+    monkeypatch.setattr(windows, "get_window_title", lambda hwnd: "A game")
+    monkeypatch.setattr(windows, "get_app_name", lambda hwnd: "Game.exe")
+    assert get_current_window_windows() == {"app": "Game.exe", "title": "A game"}
+    monkeypatch.setattr(windows, "get_app_name", denied)
+    assert get_current_window_windows() == {"app": "unknown", "title": "A game"}

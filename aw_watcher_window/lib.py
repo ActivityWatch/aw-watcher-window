@@ -48,7 +48,7 @@ def get_current_window_windows() -> Optional[dict]:
     try:
         app = windows.get_app_name(window_handle)
     except Exception:
-        # Fall back to WMI for elevated/admin processes where OpenProcess fails
+        # Fall back to WMI where OpenProcess is refused, as for programs run as a different user
         try:
             app = windows.get_app_name_wmi(window_handle)
         except Exception:
