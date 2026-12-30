@@ -203,10 +203,13 @@ struct MacOSStateTests {
       }
     }
     expect(excludes("[\u{1112}]\u{1161}", "\u{d55c}"), "Korean letters in parts must match, too")
+    expect(excludes("\u{212b}|cafe", "caf\u{e9}"), "an entry that composing changes must go on matching")
     for (entry, title) in [
       ("^cafe\u{301}?$", "caf"), ("[\u{212a}-\u{212b}]", "report.xlsx"),
       // An emoji is no accent
       ("\u{2764}\u{fe0f}|^e", "\u{e9}t\u{e9}"), ("1\u{fe0f}\u{20e3}|^e", "\u{e9}t\u{e9}"),
+      // Nor are the marks of Japanese variants, or a Thai vowel
+      ("\u{845b}\u{e0100}|^e", "\u{e9}t\u{e9}"), ("\u{e17}\u{e35}|^e", "\u{e9}t\u{e9}"),
     ] {
       expect(!excludes(entry, title), "\(entry) must not start to exclude \(title)")
     }

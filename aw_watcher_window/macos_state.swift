@@ -131,20 +131,26 @@ func mergePulsetime(secondsSinceLastSent: TimeInterval?) -> TimeInterval? {
   return seconds > maxMergeGap ? nil : seconds + 1
 }
 
-/// Whether an entry contains an accent as a separate mark, or a Korean letter in parts.
+/// Whether an entry has to see a text with each accent as a separate mark.
 ///
-/// It doesn't matter what is before the mark: in "[ae]\u{301}" it is a "]", which has no
-/// form with an accent. The variation selectors after emoji and enclosing marks such as the
-/// keycap are marks, too, but no letter has them as a part.
-func hasSeparateMarks(_ entry: String) -> Bool {
+/// That is when the entry itself changes if it is composed, and when it has a mark that is
+/// hidden in a letter of the text. In "[ae]\u{301}" the mark follows a "]", which has no form
+/// with an accent. The marks of emoji and of Japanese variants are in no letter.
+func needsSeparateMarks(_ entry: String, composed: String, decomposed: String) -> Bool {
+  // Not ==, for which both forms of a letter are equal
+  if !entry.utf16.elementsEqual(entry.precomposedStringWithCanonicalMapping.utf16) {
+    return true
+  }
+  func count(_ scalar: Unicode.Scalar, in text: String) -> Int {
+    return text.unicodeScalars.filter { $0 == scalar }.count
+  }
   return entry.unicodeScalars.contains { scalar in
-    switch scalar.value {
-    case 0x1100...0x1112, 0x1161...0x1175, 0x11a8...0x11c2: return true
-    case 0xfe00...0xfe0f: return false
-    default:
-      let category = scalar.properties.generalCategory
-      return category == .nonspacingMark || category == .spacingMark
+    let isPartOfALetter: Bool
+    switch scalar.properties.generalCategory {
+    case .nonspacingMark, .spacingMark, .enclosingMark: isPartOfALetter = true
+    default: isPartOfALetter = (0x1100...0x11ff).contains(scalar.value)
     }
+    return isPartOfALetter && count(scalar, in: decomposed) > count(scalar, in: composed)
   }
 }
 
@@ -166,6 +172,7 @@ func anyPattern(_ patterns: [NSRegularExpression], matches text: String) -> Bool
   let decomposed = text.decomposedStringWithCanonicalMapping
   return patterns.contains { pattern in
     return matches(pattern, text) || matches(pattern, composed)
-      || (hasSeparateMarks(pattern.pattern) && matches(pattern, decomposed))
+      || (needsSeparateMarks(pattern.pattern, composed: composed, decomposed: decomposed)
+        && matches(pattern, decomposed))
   }
 }

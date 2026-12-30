@@ -263,10 +263,25 @@ def test_rewrite_with_a_mark_after_a_group():
         rules = _rules("caf[ae]\u0301", action="rewrite", replacement="X")
         window = {"app": "Numbers", "title": title}
         assert transform_window(window, privacy_filter_rules=rules)["title"] == "X 26"
-    # A rule that takes only the mark away leaves the letter, as before
-    rules = _rules("\u0301", action="rewrite", replacement="")
-    window = {"app": "Numbers", "title": "cafe\u0301 26"}
-    assert transform_window(window, privacy_filter_rules=rules)["title"] == "cafe 26"
+
+
+@pytest.mark.parametrize(
+    "pattern, title, expected",
+    [
+        ("\u0301", "caf\u00e9 26", "cafe 26"),
+        ("\u0301", "cafe\u0301 26", "cafe 26"),
+        # Two marks on one letter, both or one of them taken away
+        ("[\u0301\u0302]", "\u1ebf", "e"),
+        ("[\u0301\u0302]", "e\u0302\u0301", "e"),
+        ("\u0302", "e\u0302\u0301", "e\u0301"),
+        # Only the composed form has the match, and "x" has no form with an accent
+        ("(?<=caf\u00e9 x)\u0301", "cafe\u0301 x\u0301", "cafe\u0301 x"),
+    ],
+)
+def test_a_rule_that_takes_only_a_mark_away_leaves_the_letter(pattern, title, expected):
+    rules = _rules(pattern, action="rewrite", replacement="")
+    window = {"app": "Numbers", "title": title}
+    assert transform_window(window, privacy_filter_rules=rules)["title"] == expected
 
 
 KEPT_OUT_TODAY = [
@@ -277,6 +292,8 @@ KEPT_OUT_TODAY = [
     ("\u1112\u1161", "\u1112\u1161\u11ab\u1100\u116e\u11a8"),
     # The composed form of this is no valid range
     ("[\uf900-\ufa6d]", "\uf900"),
+    # Composing changes the first letter, so the title was tried with separate marks
+    ("\u212b|cafe", "caf\u00e9"),
 ]
 
 
@@ -298,6 +315,9 @@ def test_what_a_rule_keeps_out_today_stays_out(pattern, title):
         # An emoji is no accent: "^e" doesn't find the "\u00e9" of "\u00e9t\u00e9"
         ("\u2764\ufe0f|^e", "\u00e9t\u00e9"),
         ("1\ufe0f\u20e3|^e", "\u00e9t\u00e9"),
+        # Nor are the marks of Japanese variants, or a Thai vowel
+        ("\u845b\U000e0100|^e", "\u00e9t\u00e9"),
+        ("\u0e17\u0e35|^e", "\u00e9t\u00e9"),
     ],
 )
 def test_a_rule_with_separate_marks_finds_nothing_else(pattern, title):

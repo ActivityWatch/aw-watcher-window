@@ -1,7 +1,7 @@
 """Exclusions and privacy rules have to match a title however its accents are stored."""
 
 import unicodedata
-from typing import Callable, Iterator, List, Pattern, Tuple
+from typing import Callable, Iterator, List, Match, Pattern, Tuple
 
 
 def composed(text: str) -> str:
@@ -14,33 +14,37 @@ def _decomposed(text: str) -> str:
     return unicodedata.normalize("NFD", text)
 
 
-def _has_separate_marks(pattern: str) -> bool:
-    """Whether a pattern contains an accent as a separate mark, or a Korean letter in parts.
+def _is_part_of_a_letter(char: str) -> bool:
+    """Whether it is a mark, such as an accent, or a part of a Korean letter."""
+    return unicodedata.category(char)[0] == "M" or "\u1100" <= char <= "\u11ff"
 
-    It doesn't matter what is before the mark: in "[ae]\u0301" it is a "]", which has no
-    form with an accent. The variation selectors after emoji and enclosing marks such as
-    the keycap are marks, too, but no letter has them as a part.
+
+def _needs_separate_marks(pattern: str, text: str) -> bool:
+    """Whether a pattern has to see the text with each accent as a separate mark.
+
+    That is when the pattern itself changes if it is composed, and when it has a mark that
+    is hidden in a letter of the text. In "[ae]\u0301" the mark follows a "]", which has no
+    form with an accent. The marks of emoji and of Japanese variants are in no letter.
     """
-    return not pattern.isascii() and any(
-        "\u1100" <= char <= "\u1112"
-        or "\u1161" <= char <= "\u1175"
-        or "\u11a8" <= char <= "\u11c2"
-        or (
-            unicodedata.category(char) in ("Mn", "Mc")
-            and not "\ufe00" <= char <= "\ufe0f"
-        )
-        for char in pattern
+    if pattern.isascii():
+        return False
+    if composed(pattern) != pattern:
+        return True
+    in_letters, separate = composed(text), _decomposed(text)
+    return any(
+        _is_part_of_a_letter(char) and separate.count(char) > in_letters.count(char)
+        for char in set(pattern)
     )
 
 
-def _other_forms(pattern: Pattern[str]) -> List[Callable[[str], str]]:
+def _other_forms(pattern: Pattern[str], text: str) -> List[Callable[[str], str]]:
     """How to change a text before it is tried again, after the text as it came.
 
     The pattern itself is never rewritten: composing "e\u0301?" would make the "?" apply
     to the letter, and the ends of a range like [x-y] can move. So a pattern with
     separate marks, such as one pasted from a file name, needs the text that way too.
     """
-    if _has_separate_marks(pattern.pattern):
+    if _needs_separate_marks(pattern.pattern, text):
         return [composed, _decomposed]
     return [composed]
 
@@ -53,7 +57,7 @@ def found_in(pattern: Pattern[str], text: str) -> bool:
     came: what an existing rule keeps out must stay out.
     """
     return bool(pattern.search(text)) or any(
-        pattern.search(form(text)) for form in _other_forms(pattern)
+        pattern.search(form(text)) for form in _other_forms(pattern, text)
     )
 
 
@@ -86,19 +90,29 @@ def _replacements(
         position += len(letter)
         ends += [position] * len(in_form)
     starts.append(position)
+    # Matches in the same letter, such as two of its marks, are one replacement
+    runs: List[List[Match[str]]] = []
     for match in pattern.finditer(changed):
-        start, end = match.span()
-        if 0 < start < end and starts[start - 1] == starts[end - 1]:
-            letter = text[starts[start] : ends[end - 1]]
-            if form(letter) == letter:
-                # Only the mark of a letter that came with a separate one: the search in
-                # the text as it came finds that, too, and leaves the letter
-                continue
-        yield (
-            starts[start],
-            ends[end - 1] if end > start else starts[start],
-            match.expand(replacement),
-        )
+        if match.end() == match.start():
+            yield starts[match.start()], starts[match.start()], match.expand(replacement)
+        elif runs and starts[match.start()] == starts[runs[-1][-1].end() - 1]:
+            runs[-1].append(match)
+        else:
+            runs.append([match])
+    for run in runs:
+        start, end = run[0].start(), run[-1].end()
+        # A match that starts with a mark leaves the letter before it, and other marks
+        new = changed[starts.index(starts[start]) : start]
+        position = start
+        for match in run:
+            new += changed[position : match.start()] + match.expand(replacement)
+            position = match.end()
+        last = run[-1].start()
+        if last > 0 and starts[last - 1] == starts[end - 1]:
+            while starts[position] == starts[end - 1]:
+                new += changed[position]
+                position += 1
+        yield starts[start], ends[end - 1], new
 
 
 def replace_in(pattern: Pattern[str], replacement: str, text: str) -> str:
@@ -108,7 +122,7 @@ def replace_in(pattern: Pattern[str], replacement: str, text: str) -> str:
     is not replaced stays as it came.
     """
     as_it_came = pattern.sub(replacement, text)
-    forms = _other_forms(pattern)
+    forms = _other_forms(pattern, text)
     if all(
         composed(pattern.sub(replacement, form(text))) == composed(as_it_came)
         for form in forms
