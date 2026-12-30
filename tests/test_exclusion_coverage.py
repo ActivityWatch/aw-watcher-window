@@ -244,7 +244,7 @@ def test_accents_that_no_rule_is_about_stay_as_stored():
     [
         # Nothing to compose with: the character before the mark is a "]", "." or ")"
         (pattern, title)
-        for pattern in ("[ae]\u0301", "caf.\u0301", "(e)\u0301")
+        for pattern in ("[ae]\u0301", "caf.\u0301", "(e)\u0301", "caf.[\u0300-\u036f]")
         for title in ("caf\u00e9", "cafe\u0301")
     ]
     # Korean, a consonant in brackets and the vowel after it
@@ -318,6 +318,8 @@ def test_what_a_rule_keeps_out_today_stays_out(pattern, title):
         # Nor are the marks of Japanese variants, or a Thai vowel
         ("\u845b\U000e0100|^e", "\u00e9t\u00e9"),
         ("\u0e17\u0e35|^e", "\u00e9t\u00e9"),
+        # Nor a range of marks that has none of the title's
+        ("[\u0302-\u036f]|^e", "\u00e9t\u00e9"),
     ],
 )
 def test_a_rule_with_separate_marks_finds_nothing_else(pattern, title):

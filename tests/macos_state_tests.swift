@@ -197,7 +197,7 @@ struct MacOSStateTests {
       expect(excludes(entry, title), "\(entry) must go on excluding \(title)")
     }
     // Nothing to compose with: the character before the mark is a "]", "." or ")"
-    for entry in ["[ae]\u{301}", "caf.\u{301}", "(e)\u{301}"] {
+    for entry in ["[ae]\u{301}", "caf.\u{301}", "(e)\u{301}", "caf.[\u{300}-\u{36f}]"] {
       for title in ["caf\u{e9}", "cafe\u{301}"] {
         expect(excludes(entry, title), "\(entry) must match \(title) however it is stored")
       }
@@ -210,6 +210,8 @@ struct MacOSStateTests {
       ("\u{2764}\u{fe0f}|^e", "\u{e9}t\u{e9}"), ("1\u{fe0f}\u{20e3}|^e", "\u{e9}t\u{e9}"),
       // Nor are the marks of Japanese variants, or a Thai vowel
       ("\u{845b}\u{e0100}|^e", "\u{e9}t\u{e9}"), ("\u{e17}\u{e35}|^e", "\u{e9}t\u{e9}"),
+      // Nor a range of marks that has none of the title's
+      ("[\u{302}-\u{36f}]|^e", "\u{e9}t\u{e9}"),
     ] {
       expect(!excludes(entry, title), "\(entry) must not start to exclude \(title)")
     }

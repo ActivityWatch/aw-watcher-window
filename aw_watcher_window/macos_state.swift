@@ -135,7 +135,8 @@ func mergePulsetime(secondsSinceLastSent: TimeInterval?) -> TimeInterval? {
 ///
 /// That is when the entry itself changes if it is composed, and when it has a mark that is
 /// hidden in a letter of the text. In "[ae]\u{301}" the mark follows a "]", which has no form
-/// with an accent. The marks of emoji and of Japanese variants are in no letter.
+/// with an accent. A range like "[\u{300}-\u{36f}]" has every mark between its ends.
+/// The marks of emoji and of Japanese variants are in no letter.
 func needsSeparateMarks(_ entry: String, composed: String, decomposed: String) -> Bool {
   // Not ==, for which both forms of a letter are equal
   if !entry.utf16.elementsEqual(entry.precomposedStringWithCanonicalMapping.utf16) {
@@ -144,13 +145,26 @@ func needsSeparateMarks(_ entry: String, composed: String, decomposed: String) -
   func count(_ scalar: Unicode.Scalar, in text: String) -> Int {
     return text.unicodeScalars.filter { $0 == scalar }.count
   }
-  return entry.unicodeScalars.contains { scalar in
-    let isPartOfALetter: Bool
+  func isPartOfALetter(_ scalar: Unicode.Scalar) -> Bool {
     switch scalar.properties.generalCategory {
-    case .nonspacingMark, .spacingMark, .enclosingMark: isPartOfALetter = true
-    default: isPartOfALetter = (0x1100...0x11ff).contains(scalar.value)
+    case .nonspacingMark, .spacingMark, .enclosingMark: return true
+    default: return (0x1100...0x11ff).contains(scalar.value)
     }
-    return isPartOfALetter && count(scalar, in: decomposed) > count(scalar, in: composed)
+  }
+  let scalars = Array(entry.unicodeScalars)
+  var ranges: [ClosedRange<UInt32>] = []
+  for (index, first) in scalars.enumerated() where isPartOfALetter(first) {
+    ranges.append(first.value...first.value)
+    if index + 2 < scalars.count, scalars[index + 1] == "-" {
+      let last = scalars[index + 2]
+      if isPartOfALetter(last), first.value <= last.value {
+        ranges.append(first.value...last.value)
+      }
+    }
+  }
+  return Set(decomposed.unicodeScalars).contains { scalar in
+    ranges.contains { $0.contains(scalar.value) }
+      && count(scalar, in: decomposed) > count(scalar, in: composed)
   }
 }
 

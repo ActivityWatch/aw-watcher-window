@@ -1,5 +1,6 @@
 """Exclusions and privacy rules have to match a title however its accents are stored."""
 
+import re
 import unicodedata
 from typing import Callable, Iterator, List, Match, Pattern, Tuple
 
@@ -24,16 +25,21 @@ def _needs_separate_marks(pattern: str, text: str) -> bool:
 
     That is when the pattern itself changes if it is composed, and when it has a mark that
     is hidden in a letter of the text. In "[ae]\u0301" the mark follows a "]", which has no
-    form with an accent. The marks of emoji and of Japanese variants are in no letter.
+    form with an accent. A range like "[\u0300-\u036f]" has every mark between its ends.
+    The marks of emoji and of Japanese variants are in no letter.
     """
     if pattern.isascii():
         return False
     if composed(pattern) != pattern:
         return True
     in_letters, separate = composed(text), _decomposed(text)
+    ranges = [(char, char) for char in set(pattern)]
+    ranges += re.findall("(?s)(?=(.)-(.))", pattern)
+    ranges = [r for r in ranges if all(map(_is_part_of_a_letter, r))]
     return any(
-        _is_part_of_a_letter(char) and separate.count(char) > in_letters.count(char)
-        for char in set(pattern)
+        separate.count(char) > in_letters.count(char)
+        for char in set(separate)
+        if any(first <= char <= last for first, last in ranges)
     )
 
 
