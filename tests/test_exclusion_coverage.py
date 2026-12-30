@@ -239,6 +239,54 @@ def test_accents_that_no_rule_is_about_stay_as_stored():
         assert result["title"] == expected
 
 
+@pytest.mark.parametrize(
+    "pattern, title",
+    [
+        # Nothing to compose with: the character before the mark is a "]", "." or ")"
+        (pattern, title)
+        for pattern in ("[ae]\u0301", "caf.\u0301", "(e)\u0301", "caf.[\u0300-\u036f]")
+        for title in ("caf\u00e9", "cafe\u0301")
+    ]
+    # Korean, a consonant in brackets and the vowel after it
+    + [("[\u1112]\u1161", "\ud55c")],
+)
+def test_a_mark_after_a_group_or_a_dot_finds_the_typed_letter(pattern, title):
+    window = {"app": "Numbers", "title": title}
+    result = transform_window(dict(window), exclude_titles=[try_compile_regex(pattern)])
+    assert result["title"] == "excluded"
+    rules = _rules(pattern, action="drop")
+    assert transform_window(dict(window), privacy_filter_rules=rules) is None
+
+
+def test_rewrite_with_a_mark_after_a_group():
+    for title in ("caf\u00e9 26", "cafe\u0301 26"):
+        rules = _rules("caf[ae]\u0301", action="rewrite", replacement="X")
+        window = {"app": "Numbers", "title": title}
+        assert transform_window(window, privacy_filter_rules=rules)["title"] == "X 26"
+
+
+@pytest.mark.parametrize(
+    "pattern, title, expected",
+    [
+        ("\u0301", "caf\u00e9 26", "cafe 26"),
+        ("\u0301", "cafe\u0301 26", "cafe 26"),
+        # Two marks on one letter, both or one of them taken away
+        ("[\u0301\u0302]", "\u1ebf", "e"),
+        ("[\u0301\u0302]", "e\u0302\u0301", "e"),
+        ("\u0302", "e\u0302\u0301", "e\u0301"),
+        # Only the composed form has the match, and "x" has no form with an accent
+        ("(?<=caf\u00e9 x)\u0301", "cafe\u0301 x\u0301", "cafe\u0301 x"),
+        # The accent of "e" is in no match, so it stays, also after a match that began before
+        ("e|\u0308", "cafe\u0301 a\u0308", "caf\u0301 a"),
+        ("\u0308e", "a\u0308e\u0301", "a\u0301"),
+    ],
+)
+def test_a_rule_that_takes_only_a_mark_away_leaves_the_letter(pattern, title, expected):
+    rules = _rules(pattern, action="rewrite", replacement="")
+    window = {"app": "Numbers", "title": title}
+    assert transform_window(window, privacy_filter_rules=rules)["title"] == expected
+
+
 KEPT_OUT_TODAY = [
     ("cafe", "cafe\u0301"),
     ("\\u0301", "cafe\u0301"),
@@ -247,6 +295,8 @@ KEPT_OUT_TODAY = [
     ("\u1112\u1161", "\u1112\u1161\u11ab\u1100\u116e\u11a8"),
     # The composed form of this is no valid range
     ("[\uf900-\ufa6d]", "\uf900"),
+    # Composing changes the first letter, so the title was tried with separate marks
+    ("\u212b|cafe", "caf\u00e9"),
 ]
 
 
@@ -262,7 +312,18 @@ def test_what_a_rule_keeps_out_today_stays_out(pattern, title):
 @pytest.mark.parametrize(
     "pattern, title",
     # Composed, the first would find "caf" and the second every small letter
-    [("^cafe\u0301?$", "caf"), ("[\u212a-\u212b]", "report")],
+    [
+        ("^cafe\u0301?$", "caf"),
+        ("[\u212a-\u212b]", "report"),
+        # An emoji is no accent: "^e" doesn't find the "\u00e9" of "\u00e9t\u00e9"
+        ("\u2764\ufe0f|^e", "\u00e9t\u00e9"),
+        ("1\ufe0f\u20e3|^e", "\u00e9t\u00e9"),
+        # Nor are the marks of Japanese variants, or a Thai vowel
+        ("\u845b\U000e0100|^e", "\u00e9t\u00e9"),
+        ("\u0e17\u0e35|^e", "\u00e9t\u00e9"),
+        # Nor a range of marks that has none of the title's
+        ("[\u0302-\u036f]|^e", "\u00e9t\u00e9"),
+    ],
 )
 def test_a_rule_with_separate_marks_finds_nothing_else(pattern, title):
     window = {"app": "Numbers", "title": title}
