@@ -107,17 +107,15 @@ def _replacements(
             runs.append([match])
     for run in runs:
         start, end = run[0].start(), run[-1].end()
-        # A match that starts with a mark leaves the letter before it, and other marks
+        # A match can begin or end inside a letter. The rest of that letter stays
         new = changed[starts.index(starts[start]) : start]
         position = start
         for match in run:
             new += changed[position : match.start()] + match.expand(replacement)
             position = match.end()
-        last = run[-1].start()
-        if last > 0 and starts[last - 1] == starts[end - 1]:
-            while starts[position] == starts[end - 1]:
-                new += changed[position]
-                position += 1
+        while starts[position] == starts[end - 1]:
+            new += changed[position]
+            position += 1
         yield starts[start], ends[end - 1], new
 
 

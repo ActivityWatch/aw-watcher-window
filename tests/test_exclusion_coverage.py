@@ -276,6 +276,9 @@ def test_rewrite_with_a_mark_after_a_group():
         ("\u0302", "e\u0302\u0301", "e\u0301"),
         # Only the composed form has the match, and "x" has no form with an accent
         ("(?<=caf\u00e9 x)\u0301", "cafe\u0301 x\u0301", "cafe\u0301 x"),
+        # The accent of "e" is in no match, so it stays, also after a match that began before
+        ("e|\u0308", "cafe\u0301 a\u0308", "caf\u0301 a"),
+        ("\u0308e", "a\u0308e\u0301", "a\u0301"),
     ],
 )
 def test_a_rule_that_takes_only_a_mark_away_leaves_the_letter(pattern, title, expected):
