@@ -196,7 +196,18 @@ struct MacOSStateTests {
     ] {
       expect(excludes(entry, title), "\(entry) must go on excluding \(title)")
     }
-    for (entry, title) in [("^cafe\u{301}?$", "caf"), ("[\u{212a}-\u{212b}]", "report.xlsx")] {
+    // Nothing to compose with: the character before the mark is a "]", "." or ")"
+    for entry in ["[ae]\u{301}", "caf.\u{301}", "(e)\u{301}"] {
+      for title in ["caf\u{e9}", "cafe\u{301}"] {
+        expect(excludes(entry, title), "\(entry) must match \(title) however it is stored")
+      }
+    }
+    expect(excludes("[\u{1112}]\u{1161}", "\u{d55c}"), "Korean letters in parts must match, too")
+    for (entry, title) in [
+      ("^cafe\u{301}?$", "caf"), ("[\u{212a}-\u{212b}]", "report.xlsx"),
+      // An emoji is no accent
+      ("\u{2764}\u{fe0f}|^e", "\u{e9}t\u{e9}"), ("1\u{fe0f}\u{20e3}|^e", "\u{e9}t\u{e9}"),
+    ] {
       expect(!excludes(entry, title), "\(entry) must not start to exclude \(title)")
     }
     print("macOS foreground state tests passed")

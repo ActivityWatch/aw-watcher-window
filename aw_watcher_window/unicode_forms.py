@@ -14,6 +14,25 @@ def _decomposed(text: str) -> str:
     return unicodedata.normalize("NFD", text)
 
 
+def _has_separate_marks(pattern: str) -> bool:
+    """Whether a pattern contains an accent as a separate mark, or a Korean letter in parts.
+
+    It doesn't matter what is before the mark: in "[ae]\u0301" it is a "]", which has no
+    form with an accent. The variation selectors after emoji and enclosing marks such as
+    the keycap are marks, too, but no letter has them as a part.
+    """
+    return not pattern.isascii() and any(
+        "\u1100" <= char <= "\u1112"
+        or "\u1161" <= char <= "\u1175"
+        or "\u11a8" <= char <= "\u11c2"
+        or (
+            unicodedata.category(char) in ("Mn", "Mc")
+            and not "\ufe00" <= char <= "\ufe0f"
+        )
+        for char in pattern
+    )
+
+
 def _other_forms(pattern: Pattern[str]) -> List[Callable[[str], str]]:
     """How to change a text before it is tried again, after the text as it came.
 
@@ -21,9 +40,9 @@ def _other_forms(pattern: Pattern[str]) -> List[Callable[[str], str]]:
     to the letter, and the ends of a range like [x-y] can move. So a pattern with
     separate marks, such as one pasted from a file name, needs the text that way too.
     """
-    if composed(pattern.pattern) == pattern.pattern:
-        return [composed]
-    return [composed, _decomposed]
+    if _has_separate_marks(pattern.pattern):
+        return [composed, _decomposed]
+    return [composed]
 
 
 def found_in(pattern: Pattern[str], text: str) -> bool:
@@ -69,6 +88,12 @@ def _replacements(
     starts.append(position)
     for match in pattern.finditer(changed):
         start, end = match.span()
+        if 0 < start < end and starts[start - 1] == starts[end - 1]:
+            letter = text[starts[start] : ends[end - 1]]
+            if form(letter) == letter:
+                # Only the mark of a letter that came with a separate one: the search in
+                # the text as it came finds that, too, and leaves the letter
+                continue
         yield (
             starts[start],
             ends[end - 1] if end > start else starts[start],

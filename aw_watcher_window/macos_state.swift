@@ -131,6 +131,23 @@ func mergePulsetime(secondsSinceLastSent: TimeInterval?) -> TimeInterval? {
   return seconds > maxMergeGap ? nil : seconds + 1
 }
 
+/// Whether an entry contains an accent as a separate mark, or a Korean letter in parts.
+///
+/// It doesn't matter what is before the mark: in "[ae]\u{301}" it is a "]", which has no
+/// form with an accent. The variation selectors after emoji and enclosing marks such as the
+/// keycap are marks, too, but no letter has them as a part.
+func hasSeparateMarks(_ entry: String) -> Bool {
+  return entry.unicodeScalars.contains { scalar in
+    switch scalar.value {
+    case 0x1100...0x1112, 0x1161...0x1175, 0x11a8...0x11c2: return true
+    case 0xfe00...0xfe0f: return false
+    default:
+      let category = scalar.properties.generalCategory
+      return category == .nonspacingMark || category == .spacingMark
+    }
+  }
+}
+
 /// Whether an entry of exclude_titles or exclude_apps matches, however the accents are stored.
 ///
 /// macOS stores "é" in file names, and so in window titles, as a letter and a separate
@@ -148,10 +165,7 @@ func anyPattern(_ patterns: [NSRegularExpression], matches text: String) -> Bool
   let composed = text.precomposedStringWithCanonicalMapping
   let decomposed = text.decomposedStringWithCanonicalMapping
   return patterns.contains { pattern in
-    // Not ==, for which both forms of a letter are equal
-    let entryIsComposed = pattern.pattern.utf16.elementsEqual(
-      pattern.pattern.precomposedStringWithCanonicalMapping.utf16)
     return matches(pattern, text) || matches(pattern, composed)
-      || (!entryIsComposed && matches(pattern, decomposed))
+      || (hasSeparateMarks(pattern.pattern) && matches(pattern, decomposed))
   }
 }
