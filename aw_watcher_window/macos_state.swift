@@ -131,6 +131,23 @@ func mergePulsetime(secondsSinceLastSent: TimeInterval?) -> TimeInterval? {
   return seconds > maxMergeGap ? nil : seconds + 1
 }
 
+/// The text with only ordinary spaces and without invisible characters: how somebody would
+/// type it. Many web pages have U+00A0 for a space, and Edge puts U+200B into its own name.
+/// The same characters as in unicode_forms.py. The joiners U+200C and U+200D are not among
+/// them, they change how the letters around them look.
+func asTyped(_ text: String) -> String {
+  var typed = String.UnicodeScalarView()
+  for scalar in text.unicodeScalars {
+    switch scalar.value {
+    case 0xa0, 0x1680, 0x2000...0x200a, 0x202f, 0x205f, 0x3000: typed.append(" ")
+    case 0xad, 0x61c, 0x200b, 0x200e, 0x200f, 0x202a...0x202e, 0x2060, 0x2066...0x2069, 0xfeff:
+      continue
+    default: typed.append(scalar)
+    }
+  }
+  return String(typed)
+}
+
 /// Whether an entry has to see a text with each accent as a separate mark.
 ///
 /// That is when the entry itself changes if it is composed, and when it has a mark that is
@@ -168,7 +185,8 @@ func needsSeparateMarks(_ entry: String, composed: String, decomposed: String) -
   }
 }
 
-/// Whether an entry of exclude_titles or exclude_apps matches, however the accents are stored.
+/// Whether an entry of exclude_titles or exclude_apps matches a text, or another one that
+/// looks the same: with its accents stored in the other way, or as somebody would type it.
 ///
 /// macOS stores "é" in file names, and so in window titles, as a letter and a separate
 /// mark, while a keyboard types one character. The text is also compared as it came: what
@@ -182,11 +200,16 @@ func anyPattern(_ patterns: [NSRegularExpression], matches text: String) -> Bool
     let range = NSRange(form.startIndex..<form.endIndex, in: form)
     return pattern.firstMatch(in: form, options: [], range: range) != nil
   }
-  let composed = text.precomposedStringWithCanonicalMapping
-  let decomposed = text.decomposedStringWithCanonicalMapping
-  return patterns.contains { pattern in
-    return matches(pattern, text) || matches(pattern, composed)
-      || (needsSeparateMarks(pattern.pattern, composed: composed, decomposed: decomposed)
-        && matches(pattern, decomposed))
+  let typed = asTyped(text)
+  // Not ==, for which both forms of a letter are equal
+  let texts = typed.utf16.elementsEqual(text.utf16) ? [text] : [text, typed]
+  return texts.contains { text in
+    let composed = text.precomposedStringWithCanonicalMapping
+    let decomposed = text.decomposedStringWithCanonicalMapping
+    return patterns.contains { pattern in
+      return matches(pattern, text) || matches(pattern, composed)
+        || (needsSeparateMarks(pattern.pattern, composed: composed, decomposed: decomposed)
+          && matches(pattern, decomposed))
+    }
   }
 }

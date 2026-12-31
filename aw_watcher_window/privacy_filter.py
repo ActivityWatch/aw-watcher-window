@@ -62,7 +62,7 @@ import logging
 import re
 from typing import Optional
 
-from .unicode_forms import composed, found_in, replace_in
+from .unicode_forms import as_typed, found_in, replace_in
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +71,7 @@ _VALID_ACTIONS = frozenset({"drop", "redact", "rewrite"})
 
 def _app_key(name: str) -> str:
     """The app name as rules compare it, the same for ``firefox`` and ``Firefox.exe``."""
-    name = composed(name).lower()
+    name = as_typed(name).lower()
     return name[: -len(".exe")] if name.endswith(".exe") else name
 
 
