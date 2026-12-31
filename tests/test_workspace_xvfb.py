@@ -66,12 +66,18 @@ SCRIPT = textwrap.dedent(
         card("_NET_CURRENT_DESKTOP", 0)
         root.delete_property(atom("_NET_DESKTOP_NAMES"))
 
+    def string_typed_index():
+        names(b"Client A\\0x\\0")
+        card("_NET_NUMBER_OF_DESKTOPS", 2)
+        root.change_property(atom("_NET_CURRENT_DESKTOP"), Xatom.STRING, 8, b"\\x01")
+
     case("nothing set", nothing_set)
     case("valid UTF-8", good)
     case("invalid UTF-8", bad_utf8)
     case("desktop without a name", unnamed_third)
     case("index out of range", out_of_range)
     case("names missing", names_missing)
+    case("index typed as a string", string_typed_index)
     print(json.dumps(out, ensure_ascii=False))
     """
 )
@@ -119,3 +125,6 @@ def test_reader_on_a_real_x_server(display):
     assert why is None and data["desktop_name"] == ""
     assert out["index out of range"][0] is None and "outside" in out["index out of range"][1]
     assert out["names missing"][0] is None and "_NET_DESKTOP_NAMES" in out["names missing"][1]
+    # an 8-bit string holding byte 1 is not desktop 1
+    assert out["index typed as a string"][0] is None
+    assert "_NET_CURRENT_DESKTOP" in out["index typed as a string"][1]

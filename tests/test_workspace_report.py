@@ -105,6 +105,15 @@ def test_one_workspace_by_name():
     assert [w.name for w in report.workspaces] == ["私用"]
 
 
+def test_a_workspace_name_cannot_add_lines_or_escape_codes_to_the_report():
+    report = build_report(populated(), HOST, START, END)
+    report.workspaces[0].name = "Client A\nClient B\x1b[2J"
+    text = format_report(report)
+    assert "\x1b" not in text
+    assert "Client A\\nClient B\\x1b[2J" in text
+    assert len(text.splitlines()) == len(format_report(build_report(populated(), HOST, START, END)).splitlines())
+
+
 def test_without_an_afk_bucket_active_time_is_unavailable_not_the_raw_duration():
     report = build_report(populated(afk=False), HOST, START, END)
     assert all(w.active is None for w in report.workspaces)

@@ -161,11 +161,16 @@ def _hms(seconds: float) -> str:
     return f"{seconds // 3600}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}"
 
 
+def _printable(name: str) -> str:
+    """A workspace name for a terminal: control characters shown, not obeyed."""
+    return "".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in name)
+
+
 def format_report(report: Report, top_apps: int = 3) -> str:
     lines = [f"{'workspace':<28} {'on workspace':>12} {'active':>12}"]
     partial = False
     for w in sorted(report.workspaces, key=lambda w: -w.on_workspace):
-        shown = w.name or "(unnamed)"
+        shown = _printable(w.name) or "(unnamed)"
         active = _hms(w.active) if w.active is not None else "unavailable"
         if (
             w.active is not None
