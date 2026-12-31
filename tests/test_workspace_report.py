@@ -108,7 +108,6 @@ def test_one_workspace_by_name():
 def test_a_workspace_name_cannot_add_lines_or_escape_codes_to_the_report():
     report = build_report(populated(), HOST, START, END)
     report.workspaces[0].name = "Client A\nClient B\x1b[2J"
-    text = format_report(report)
     report.workspaces[0].apps = [("ed\x1b[2Jitor", 5.0)]
     text = format_report(report)
     assert "\x1b" not in text
