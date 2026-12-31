@@ -432,6 +432,9 @@ def test_a_title_that_looks_different_is_kept(text, entry):
         ("\u00a0", "", "a\u00a0b", "ab"),
         # Two accents around an invisible character: both were replaced before
         (".\u0301", "", "e\u0301\u200b\u0301", ""),
+        # The rule changes only a space or an invisible character, next to an accent
+        ("(caf\u00e9)\\s", r"\1 ", "cafe\u0301\u00a0x", "caf\u00e9 x"),
+        ("(caf\u00e9)\u200b", r"\1", "cafe\u0301\u200bx", "caf\u00e9x"),
         # Something is inserted, once, next to an invisible character
         ("^| x", "#", "\u200ea\u00a0x", "#\u200ea#"),
         (r"\b| x", "#", "\u200ea\u00a0x", "\u200e#a###"),

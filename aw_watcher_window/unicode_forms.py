@@ -169,10 +169,13 @@ def replace_in(pattern: Pattern[str], replacement: str, text: str) -> str:
     """
     as_it_came = pattern.sub(replacement, text)
     forms = _other_forms(pattern, text)
-    if all(
-        as_typed(pattern.sub(replacement, form(text))) == as_typed(as_it_came)
-        for form in forms
-    ):
+
+    def finds_the_same(form: Callable[[str], str]) -> bool:
+        # A rule can be about the spaces themselves, so they count where the form keeps them
+        same = composed if form in (composed, _decomposed) else as_typed
+        return same(pattern.sub(replacement, form(text))) == same(as_it_came)
+
+    if all(map(finds_the_same, forms)):
         return as_it_came
 
     found = [r for form in forms for r in _replacements(pattern, replacement, text, form)]
