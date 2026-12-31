@@ -371,6 +371,7 @@ def heartbeat_loop(
                 try:
                     logger.exception("Fatal error, stopping")
                 except OSError:
+                    # stdout may be closed; the return below is what matters
                     pass
                 return 1
 

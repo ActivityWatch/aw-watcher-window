@@ -23,7 +23,7 @@ unless asked for, and why research mode refuses it.
 import hashlib
 import logging
 from datetime import datetime, timezone
-from typing import Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from aw_core.models import Event
 
@@ -37,7 +37,7 @@ ID_PREFIX = "x11-name:"
 
 # Reads one property of the root window: the integers of a CARDINAL, the bytes of a
 # UTF8_STRING, or None when it is not set.
-PropertyReader = Callable[[str], object]
+PropertyReader = Callable[[str], Any]
 
 # Sampling reads three properties one after the other, which is not atomic.
 _ATTEMPTS = 3
@@ -53,14 +53,14 @@ def desktop_id(name: str) -> str:
     return f"{ID_PREFIX}{digest}"
 
 
-def _first_int(value) -> Optional[int]:
+def _first_int(value: Any) -> Optional[int]:
     try:
         return int(value[0])
     except (TypeError, IndexError, ValueError):
         return None
 
 
-def decode_names(raw) -> list:
+def decode_names(raw: Union[bytes, str]) -> List[str]:
     """Split `_NET_DESKTOP_NAMES`: UTF-8 strings, each ended by a NUL."""
     if isinstance(raw, str):
         raw = raw.encode("latin1")

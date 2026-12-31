@@ -117,4 +117,4 @@ python -m aw_watcher_window.workspace_report --days 7
 python -m aw_watcher_window.workspace_report --workspace "Client A"
 ```
 
-It shows how long each workspace was in view next to how much of that was not-afk, and the top apps in that active time. Without AFK data the active time is shown as unavailable, not as the raw duration. Use `--hostname`, `--afk-bucket` or `--window-bucket` to pick other buckets.
+It shows how long each workspace was in view next to how much of that was not-afk, and the top apps in that active time. Without AFK data the active time is shown as unavailable, not as the raw duration. Use `--hostname`, `--desktop-bucket`, `--afk-bucket` or `--window-bucket` to pick other buckets.

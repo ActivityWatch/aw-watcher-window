@@ -21,7 +21,7 @@ from typing import Dict, List, Optional, Tuple
 
 from aw_client import ActivityWatchClient
 
-from .workspace import EVENT_TYPE, bucket_id, desktop_id
+from .workspace import EVENT_TYPE, desktop_id
 
 # aw-query string literals only know \" as an escape, so anything else is refused
 # rather than risking a literal that means something other than what was meant.
@@ -50,7 +50,9 @@ class Report:
     apps_unavailable: Optional[str] = None
 
 
-def find_bucket(buckets: Dict[str, dict], type_: str, hostname: str, override: Optional[str]):
+def find_bucket(
+    buckets: Dict[str, dict], type_: str, hostname: str, override: Optional[str]
+) -> Tuple[Optional[str], Optional[str]]:
     """
     (bucket id, None), or (None, why not). Looked up by what a bucket is and whose it
     is, not by assembling its id from the hostname: a synced bucket is named differently.
@@ -79,12 +81,13 @@ def build_report(
     workspace: Optional[str] = None,
     afk_bucket: Optional[str] = None,
     window_bucket: Optional[str] = None,
+    desktop_bucket: Optional[str] = None,
 ) -> Report:
     buckets = client.get_buckets()
-    desktop = bucket_id(hostname)
-    if desktop not in buckets:
+    desktop, desktop_why = find_bucket(buckets, EVENT_TYPE, hostname, desktop_bucket)
+    if desktop is None:
         raise SystemExit(
-            f"No workspace timeline for {hostname}: bucket {desktop} does not exist. "
+            f"No workspace timeline: {desktop_why}. "
             "Start aw-watcher-window with --track-workspaces."
         )
     afk, afk_why = find_bucket(buckets, "afkstatus", hostname, afk_bucket)
@@ -200,6 +203,7 @@ def main(argv=None) -> int:
     parser.add_argument("--hostname", help="Report this host's buckets (default: this host)")
     parser.add_argument("--days", type=float, default=1.0, help="Look back this many days")
     parser.add_argument("--workspace", help="Only this workspace, by name")
+    parser.add_argument("--desktop-bucket")
     parser.add_argument("--afk-bucket")
     parser.add_argument("--window-bucket")
     args = parser.parse_args(argv)
@@ -215,6 +219,7 @@ def main(argv=None) -> int:
         workspace=args.workspace,
         afk_bucket=args.afk_bucket,
         window_bucket=args.window_bucket,
+        desktop_bucket=args.desktop_bucket,
     )
     print(format_report(report))
     return 0

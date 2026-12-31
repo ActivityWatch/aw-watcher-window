@@ -196,3 +196,24 @@ def test_partial_afk_coverage_is_marked():
     w = by_name(report)["Client A"]
     assert (w.active, w.afk_covered) == (30, 30)
     assert "0:00:30*" in format_report(report)
+
+
+def test_a_timeline_under_another_id_is_found_by_type_and_host():
+    client = DatastoreClient()
+    client.add(
+        "aw-watcher-desktop_host-synced-from-host",
+        "current-desktop",
+        [(0, 60, {"desktop_id": desktop_id("a"), "desktop_name": "a", "desktop_index": 0})],
+    )
+    client.add(f"aw-watcher-afk_{HOST}", "afkstatus", [(0, 120, {"status": "not-afk"})])
+    report = build_report(client, HOST, START, END)
+    assert report.workspaces[0].name == "a"
+
+
+def test_two_timelines_for_a_host_are_not_guessed_between():
+    client = populated()
+    client.add("aw-watcher-desktop_other-id", "current-desktop", [])
+    with pytest.raises(SystemExit, match="several current-desktop buckets"):
+        build_report(client, HOST, START, END)
+    report = build_report(client, HOST, START, END, desktop_bucket=bucket_id(HOST))
+    assert len(report.workspaces) == 2

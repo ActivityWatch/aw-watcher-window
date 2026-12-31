@@ -61,6 +61,7 @@ def read_root_property(name: str):
         try:
             logger.warning("X server closed connection, exiting")
         except OSError:
+            # stdio is probably closed at this point, as in get_current_window
             pass
         raise FatalError()
     return None if prop is None else prop.value
