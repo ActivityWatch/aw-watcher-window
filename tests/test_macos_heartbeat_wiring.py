@@ -137,3 +137,20 @@ def test_long_gap_neither_extends_the_old_event_nor_merges_the_new_one():
     assert send.count("sendHeartbeatSingle(") == 2
     # The next gap is measured from this heartbeat, so normal merging resumes.
     assert send_new < send.index("lastSent = heartbeat", send_new)
+
+
+def test_a_starting_app_is_recorded_from_when_it_came_to_the_front():
+    """An app that is busy while it starts blocks the accessibility calls for
+    seconds. The time has to be taken before them, or the wait is recorded as
+    time in the previous app (ActivityWatch/activitywatch#825)."""
+    reconcile = SOURCE.split("  func reconcileForegroundApp(", 1)[1].split("\n  }\n", 1)[0]
+    # Only for a new app: one that hangs later keeps its title until it answers.
+    taken = reconcile.index("let cameToFront = trackedPID == pid ? nil : Date.now")
+    assert taken < reconcile.index("rebuildObserver(for: application)")
+    assert taken < reconcile.index("foregroundApplication = application")
+    # Handed on at every step down to the heartbeat.
+    assert "refreshFocusedWindow(for: application, cameToFront: cameToFront)" in reconcile
+    assert "updateFocusedWindow(focusedWindow, for: application, cameToFront: cameToFront)" in SOURCE
+    assert "emitHeartbeat(application: application, window: window, cameToFront: cameToFront)" in SOURCE
+    assert "let nowTime = cameToFront ?? Date.now" in _emit_heartbeat_source()
+    assert "Heartbeat(timestamp: nowTime, data: data)" in _emit_heartbeat_source()

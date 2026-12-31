@@ -803,6 +803,9 @@ class MainThing {
 
   func reconcileForegroundApp(application: NSRunningApplication, source: String) {
     let pid = application.processIdentifier
+    // An app that is still starting answers the accessibility calls below only
+    // seconds later. That wait is time in this app, not in the previous one.
+    let cameToFront = trackedPID == pid ? nil : Date.now
     let action = foregroundReconciliationAction(
       trackedPID: trackedPID,
       observerAvailable: observer != nil,
@@ -816,7 +819,7 @@ class MainThing {
     // Always bind identity here, including when observer install failed:
     // heartbeats must still track the live foreground app.
     foregroundApplication = application
-    refreshFocusedWindow(for: application)
+    refreshFocusedWindow(for: application, cameToFront: cameToFront)
   }
 
   func tearDownObserver() {
@@ -905,7 +908,7 @@ class MainThing {
     )
   }
 
-  func refreshFocusedWindow(for application: NSRunningApplication) {
+  func refreshFocusedWindow(for application: NSRunningApplication, cameToFront: Date? = nil) {
     guard trackedPID == application.processIdentifier else {
       debug("Ignoring focused-window refresh for stale pid \(application.processIdentifier)")
       return
@@ -919,10 +922,10 @@ class MainThing {
       &focusedWindowValue
     )
     let focusedWindow: AXUIElement? = (result == .success) ? axElement(focusedWindowValue) : nil
-    updateFocusedWindow(focusedWindow, for: application)
+    updateFocusedWindow(focusedWindow, for: application, cameToFront: cameToFront)
   }
 
-  func updateFocusedWindow(_ window: AXUIElement?, for application: NSRunningApplication) {
+  func updateFocusedWindow(_ window: AXUIElement?, for application: NSRunningApplication, cameToFront: Date?) {
     guard trackedPID == application.processIdentifier else {
       debug("Ignoring focused-window update for stale pid \(application.processIdentifier)")
       return
@@ -966,7 +969,7 @@ class MainThing {
     }
 
     oldWindow = window
-    emitHeartbeat(application: application, window: window)
+    emitHeartbeat(application: application, window: window, cameToFront: cameToFront)
   }
 
   func handleAXNotification(
@@ -1001,7 +1004,7 @@ class MainThing {
     }
   }
 
-  func emitHeartbeat(application: NSRunningApplication, window: AXUIElement?) {
+  func emitHeartbeat(application: NSRunningApplication, window: AXUIElement?, cameToFront: Date? = nil) {
     guard trackedPID == application.processIdentifier else {
       debug("Ignoring heartbeat for stale pid \(application.processIdentifier)")
       return
@@ -1018,7 +1021,7 @@ class MainThing {
     }
 
     // Calculate now before optional browser scripting, which may take time.
-    let nowTime = Date.now
+    let nowTime = cameToFront ?? Date.now
     var windowTitle: AnyObject?
     if let window = window {
       AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &windowTitle)
