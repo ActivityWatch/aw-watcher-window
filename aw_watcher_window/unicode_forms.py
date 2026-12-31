@@ -183,7 +183,16 @@ def replace_in(pattern: Pattern[str], replacement: str, text: str) -> str:
     groups: List[List[Tuple[int, int, str]]] = []
     group_end = 0
     for match in sorted(found, key=lambda r: r[:2]):
-        if groups and (match[0] < group_end or match[:2] == groups[-1][0][:2]):
+        if (
+            groups
+            and groups[-1][0][0] == group_end
+            and match[0] == match[1]
+            and not as_typed(text[group_end : match[0]])
+        ):
+            # Both only insert something, and at the same place for somebody who reads it:
+            # before and after an invisible character
+            continue
+        if groups and match[0] < group_end:
             groups[-1].append(match)
             group_end = max(group_end, match[1])
         else:
