@@ -98,21 +98,22 @@ def found_in(pattern: Pattern[str], text: str) -> bool:
     )
 
 
-def _belongs_to(letter: str, char: str) -> bool:
+def _merges(letter: str, char: str) -> bool:
     """Whether a character can't be composed without the letter before it."""
-    return bool(unicodedata.combining(char)) or (
-        composed(letter + char) != composed(letter) + composed(char)
-    )
+    return composed(letter + char) != composed(letter) + composed(char)
 
 
-def _letters(text: str) -> Iterator[str]:
-    """The text in pieces that can be changed to each form one by one."""
+def _letters(text: str, form: Callable[[str], str]) -> Iterator[str]:
+    """The text in pieces that can be changed to that form one by one."""
     letter = invisible = ""
     for char in text:
-        if letter and not as_typed(char):
-            # Nobody sees it, so the letter may go on after it: "e\u200b\u0301"
+        if letter and not form(char):
+            # It is left out, so the letter may go on after it: "e\u200b\u0301"
             invisible += char
-        elif letter and _belongs_to(as_typed(letter) or letter, char):
+        elif letter and (
+            _merges(form(letter), char)
+            or (not invisible and unicodedata.combining(char))
+        ):
             letter += invisible + char
             invisible = ""
         else:
@@ -130,7 +131,7 @@ def _replacements(
 ) -> Iterator[Tuple[int, int, str]]:
     """What to put where in `text`, for the matches in one of its forms."""
     changed, starts, ends, position = "", [], [], 0
-    for letter in _letters(text):
+    for letter in _letters(text, form):
         in_form = form(letter)
         changed += in_form
         starts += [position] * len(in_form)

@@ -430,6 +430,8 @@ def test_a_title_that_looks_different_is_kept(text, entry):
         # Found in the title as it came, too, and not replaced twice
         ("a|b", "ab", "a\u00a0b", "ab\u00a0ab"),
         ("\u00a0", "", "a\u00a0b", "ab"),
+        # Two accents around an invisible character: both were replaced before
+        (".\u0301", "", "e\u0301\u200b\u0301", ""),
         # Nothing to do with the rule
         ("bank", "X", "a\u00a0b\u200b", "a\u00a0b\u200b"),
     ],
