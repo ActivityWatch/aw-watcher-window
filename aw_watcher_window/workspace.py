@@ -22,6 +22,7 @@ unless asked for, and why research mode refuses it.
 
 import hashlib
 import logging
+import time
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
@@ -38,6 +39,11 @@ ID_PREFIX = "x11-name:"
 # Reads one property of the root window: the integers of a CARDINAL, the bytes of a
 # UTF8_STRING, or None when it is not set.
 PropertyReader = Callable[[str], Any]
+
+# The window poll can back off to 60 s on a persistent error and takes the workspace
+# poll with it. A gap up to this long is still one span of the same workspace; a
+# longer one (suspend, a stopped process) is not bridged.
+_MAX_BRIDGED_GAP = 65.0
 
 # Sampling reads three properties one after the other, which is not atomic.
 _ATTEMPTS = 3
@@ -110,8 +116,16 @@ def read_workspace(read: PropertyReader) -> Tuple[Optional[Dict], Optional[str]]
 class DesktopTimeline:
     """Sends the workspace in view as heartbeats; poll() is called once per poll."""
 
-    def __init__(self, client, read: PropertyReader, pulsetime: float):
+    def __init__(
+        self,
+        client,
+        read: PropertyReader,
+        pulsetime: float,
+        clock: Callable[[], float] = time.monotonic,
+    ):
         self.client = client
+        self.clock = clock
+        self._last_beat: Optional[float] = None
         self.read = read
         self.pulsetime = pulsetime
         self.bucket = bucket_id(client.client_hostname)
@@ -187,8 +201,19 @@ class DesktopTimeline:
             return
         if not self._ready and not self._verify_bucket():
             return
-        pulsetime = 0.0 if self._chain_broken else self.pulsetime
+        now = self.clock()
+        if self._chain_broken:
+            pulsetime = 0.0
+        else:
+            pulsetime = self.pulsetime
+            if self._last_beat is not None:
+                gap = now - self._last_beat
+                # Heartbeats that arrive further apart than the pulsetime (the
+                # window poll is backing off) would each be a separate event.
+                if self.pulsetime < gap <= _MAX_BRIDGED_GAP:
+                    pulsetime = gap + 1.0
         self._chain_broken = False
+        self._last_beat = now
         self.client.heartbeat(
             self.bucket,
             Event(timestamp=datetime.now(timezone.utc), data=data),

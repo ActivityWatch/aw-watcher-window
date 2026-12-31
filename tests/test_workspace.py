@@ -167,6 +167,22 @@ def test_heartbeats_go_to_their_own_bucket_with_the_poll_pulsetime():
     assert [b[2] for b in client.beats] == [0.0, 2.5]
 
 
+def test_heartbeats_further_apart_than_the_pulsetime_still_extend_the_span():
+    # The window poll backs off up to 60 s on a persistent error and the workspace
+    # poll goes with it: each heartbeat must still reach back to the previous one.
+    now = [100.0]
+    client = FakeClient()
+    t = DesktopTimeline(client, reader(ewmh(0, ["Client A"])), 2.5, clock=lambda: now[0])
+    for step in (0, 1.0, 4.0, 8.0, 60.0, 200.0):
+        now[0] += step
+        t.poll()
+    pulses = [b[2] for b in client.beats]
+    assert pulses[:2] == [0.0, 2.5]
+    assert all(p >= gap for p, gap in zip(pulses[2:5], (4.0, 8.0, 60.0)))
+    # a gap that long is a suspend or a stopped process, not a span
+    assert pulses[5] == 2.5
+
+
 def test_a_skipped_sample_does_not_let_the_next_extend_the_span_before_it(caplog):
     client = FakeClient()
     props = ewmh(0, ["Client A"])
@@ -302,6 +318,34 @@ def test_the_workspace_is_sampled_with_no_focused_window():
     t = timeline(client, ewmh(0, ["Client A"]))
     run_loop(t, polls=3)
     assert len(client.beats) == 3
+
+
+def test_a_persistent_window_error_does_not_split_the_workspace_span():
+    # heartbeat_loop as it runs when get_current_window keeps raising: the extra
+    # backoff sleeps stretch the workspace polls apart, growing to 60 s.
+    now = [1000.0]
+    seen = []
+
+    def fake_sleep(secs):
+        now[0] += secs
+        seen.append(secs)
+        if len(seen) >= 400:
+            raise KeyboardInterrupt
+
+    client = FakeClient()
+    t = DesktopTimeline(client, reader(ewmh(0, ["Client A"])), 2.5, clock=lambda: now[0])
+    with mock.patch.object(
+        watcher_main, "get_current_window", side_effect=ValueError("bad window")
+    ), mock.patch.object(watcher_main, "sleep", side_effect=fake_sleep), mock.patch(
+        "os.getppid", return_value=2
+    ):
+        with pytest.raises(KeyboardInterrupt):
+            watcher_main.heartbeat_loop(
+                client, "aw-watcher-window_host", 1.0, None, desktop_timeline=t
+            )
+    # gap before each heartbeat after the first
+    assert max(b[2] for b in client.beats) > 30  # reached back over the 60 s backoff
+    assert all(b[2] > 0 for b in client.beats[1:])
 
 
 def parse_with(monkeypatch, config, *argv):
