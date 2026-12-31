@@ -133,6 +133,8 @@ class FakeClient:
         self.create_fails = create_fails
         self.created = []
         self.beats = []
+        self.last_heartbeat = {}
+        self.request_queue = self
 
     def get_buckets(self):
         if self.down:
@@ -146,6 +148,11 @@ class FakeClient:
 
     def heartbeat(self, bid, event, pulsetime, queued=False):
         self.beats.append((bid, event.data, pulsetime))
+
+    def add_request(self, endpoint, data):
+        # what the real client's queue is given for a chain start
+        bid, _, pulse = endpoint[len("buckets/") :].partition("/heartbeat?pulsetime=")
+        self.beats.append((bid, data["data"], float(pulse)))
 
 
 def timeline(client, props, pulse=2.5):
@@ -195,7 +202,8 @@ def test_a_skipped_sample_does_not_let_the_next_extend_the_span_before_it(caplog
         t.poll()
     props["_NET_DESKTOP_NAMES"] = good
     t.poll()
-    assert [b[2] for b in client.beats] == [0.0, 0.0]
+    # start; the event held back is sent; the start after the gap reaches back to none
+    assert [b[2] for b in client.beats] == [0.0, 2.5, 0.0]
     # said once, not on every poll
     assert sum("Skipping workspace samples" in r.message for r in caplog.records) == 1
 
@@ -391,3 +399,80 @@ def test_the_x_connection_is_not_opened_until_the_first_sample():
         "sys.exit('aw_watcher_window.xlib' in sys.modules)"
     )
     assert subprocess.run([sys.executable, "-c", code]).returncode == 0
+
+
+class QueueRecorder:
+    def __init__(self):
+        self.requests = []
+
+    def add_request(self, endpoint, data):
+        self.requests.append((endpoint, data))
+
+    def register_bucket(self, *args):
+        pass
+
+
+def test_a_skipped_sample_splits_the_span_on_the_server_with_the_real_client(
+    monkeypatch, tmp_path
+):
+    """
+    The real aw_client holds an event back and sends it with the pulsetime of a later
+    call, so a pulsetime of 0 on the first heartbeat after a gap is not enough: replay
+    what it queues the way aw-server merges it.
+    """
+    from datetime import datetime, timedelta, timezone
+
+    from aw_client import ActivityWatchClient
+    from aw_core.models import Event
+    from aw_transform import heartbeat_merge
+
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+
+    class Client(ActivityWatchClient):
+        def get_buckets(self):
+            return {}
+
+        def create_bucket(self, *args, **kwargs):
+            pass
+
+    client = Client("aw-watcher-window", testing=True)
+    client.request_queue = queue = QueueRecorder()
+    client.client_hostname = "host"
+
+    t0 = datetime(2026, 12, 31, 8, 0, 0, tzinfo=timezone.utc)
+    now = [0.0]
+
+    class FakeDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return t0 + timedelta(seconds=now[0])
+
+    monkeypatch.setattr("aw_watcher_window.workspace.datetime", FakeDatetime)
+    props = ewmh(0, ["Client A", "Client B"])
+    t = DesktopTimeline(client, reader(props), 2.5, clock=lambda: now[0])
+    good = props["_NET_DESKTOP_NAMES"]
+    for second in range(0, 8):
+        now[0] = float(second)
+        # a skipped sample at 2, then the same workspace again from 3 to 5
+        props["_NET_DESKTOP_NAMES"] = None if second == 2 else good
+        # the workspace changes at 6, which makes the client send what it holds
+        props["_NET_CURRENT_DESKTOP"] = [1 if second >= 6 else 0]
+        t.poll()
+
+    server = []
+    for endpoint, data in queue.requests:
+        pulse = float(endpoint.partition("pulsetime=")[2])
+        event = Event(**data)
+        merged = heartbeat_merge(server[-1], event, pulse) if server else None
+        if merged:
+            server[-1] = merged
+        else:
+            server.append(event)
+
+    spans = [
+        (e.data["desktop_name"], e.timestamp.second, e.duration.total_seconds())
+        for e in server
+    ]
+    # Client A is seen 0-1 and 3-5; the sample at 2 is unknown, so no span covers it
+    assert spans[:2] == [("Client A", 0, 1.0), ("Client A", 3, 2.0)]

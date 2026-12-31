@@ -213,7 +213,7 @@ class DesktopTimeline:
             return
         now = self.clock()
         if self._chain_broken:
-            pulsetime = 0.0
+            pulsetime = 0.0  # unused: _start_chain sends it
         else:
             pulsetime = self.pulsetime
             if self._last_beat is not None:
@@ -222,17 +222,45 @@ class DesktopTimeline:
                 # window poll is backing off) would each be a separate event.
                 if self.pulsetime < gap <= _MAX_BRIDGED_GAP:
                     pulsetime = gap + 1.0
+        starts_chain = self._chain_broken
         self._chain_broken = False
         self._last_beat = now
-        self.client.heartbeat(
-            self.bucket,
-            Event(timestamp=datetime.now(timezone.utc), data=data),
-            pulsetime=pulsetime,
-            queued=True,
+        event = Event(timestamp=datetime.now(timezone.utc), data=data)
+        if starts_chain:
+            self._start_chain(event)
+            return
+        self.client.heartbeat(self.bucket, event, pulsetime=pulsetime, queued=True)
+
+    def _start_chain(self, event: Event) -> None:
+        """
+        Send the first event after a gap so the server cannot join it to the one before.
+
+        The client's queue holds each event back to merge the next ones into it, and
+        sends it later with the pulsetime of whichever call flushes it. A pulsetime of
+        0 on this call would only reach the event held *before*, so the server
+        would still join the held-back start to the old span whenever the gap is
+        under the normal pulsetime. Instead: send what is held, then this event with
+        pulsetime 0 straight to the queue, and hold it as the client would. Later
+        heartbeats then extend that already-sent event.
+        """
+        client = self.client
+        held = client.last_heartbeat.pop(self.bucket, None)
+        if held is not None:
+            client.request_queue.add_request(
+                _heartbeat_endpoint(self.bucket, self.pulsetime), held.to_json_dict()
+            )
+        client.request_queue.add_request(
+            _heartbeat_endpoint(self.bucket, 0.0), event.to_json_dict()
         )
+        client.last_heartbeat[self.bucket] = event
 
     def read_sample(self) -> Tuple[Optional[Dict], Optional[str]]:
         return read_workspace(self.read)
+
+
+def _heartbeat_endpoint(bucket: str, pulsetime: float) -> str:
+    # The endpoint ActivityWatchClient.heartbeat builds for its queue.
+    return f"buckets/{bucket}/heartbeat?pulsetime={pulsetime}"
 
 
 def read_x11_root_property(name: str):
