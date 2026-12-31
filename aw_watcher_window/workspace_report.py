@@ -181,7 +181,7 @@ def format_report(report: Report, top_apps: int = 3) -> str:
             partial = True
         lines.append(f"{shown:<28} {_hms(w.on_workspace):>12} {active:>12}")
         for app, seconds in w.apps[:top_apps]:
-            lines.append(f"    {app:<24} {_hms(seconds):>12}")
+            lines.append(f"    {_printable(app):<24} {_hms(seconds):>12}")
     if not report.workspaces:
         lines.append("(no workspace time in this period)")
     if report.active_unavailable:

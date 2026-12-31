@@ -75,7 +75,10 @@ def read_root_property(name: str):
             # stdio is probably closed at this point, as in get_current_window
             pass
         raise FatalError()
-    return None if prop is None else prop.value
+    # The type alone leaves the format open: a CARDINAL of 8-bit bytes is not one
+    # 32-bit number.
+    wanted = 8 if name in _STRING_ROOT_PROPERTIES else 32
+    return None if prop is None or prop.format != wanted else prop.value
 
 
 def _get_window(window_id: int) -> Window:

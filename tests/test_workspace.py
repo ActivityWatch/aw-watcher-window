@@ -234,6 +234,15 @@ def test_another_writer_for_this_host_turns_tracking_off(caplog):
     assert "already records the desktop" in caplog.text
 
 
+def test_a_bucket_of_our_name_with_another_type_turns_tracking_off(caplog):
+    other = {bucket_id("host"): {"type": "currentwindow", "client": "x", "hostname": "host"}}
+    client = FakeClient(other)
+    t = timeline(client, ewmh(0, ["a"]))
+    with caplog.at_level(logging.ERROR):
+        t.poll()
+    assert t.disabled and client.beats == [] and client.created == []
+
+
 def test_our_own_bucket_and_other_hosts_are_not_a_collision():
     buckets = {
         "aw-watcher-desktop_host": {

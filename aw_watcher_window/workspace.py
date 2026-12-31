@@ -167,7 +167,17 @@ class DesktopTimeline:
                 )
                 self.disabled = True
                 return False
-        if self.bucket not in buckets:
+        ours = buckets.get(self.bucket)
+        if ours is not None and ours.get("type") != EVENT_TYPE:
+            logger.error(
+                "Workspace tracking is off: bucket %s exists with type %r, not %r",
+                self.bucket,
+                ours.get("type"),
+                EVENT_TYPE,
+            )
+            self.disabled = True
+            return False
+        if ours is None:
             # The request queue only creates the buckets it knows when it
             # connects, which is over by now, so create this one directly.
             try:
