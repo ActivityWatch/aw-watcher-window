@@ -126,6 +126,28 @@ def _letters(text: str, form: Callable[[str], str]) -> Iterator[str]:
     yield from invisible
 
 
+def _expand(
+    match: Match[str], replacement: str, piece: Callable[[int, int], str]
+) -> str:
+    """``match.expand``, but `piece` says what a group such as ``\\1`` stands for.
+
+    Only `re` can read a template, so a stand-in with the same groups expands it.
+    """
+    if "\\" not in replacement:
+        return replacement
+    names = {number: f"?P<{name}>" for name, number in match.re.groupindex.items()}
+    whole, *groups = [
+        piece(*match.span(i)) if match.start(i) >= 0 else ""
+        for i in range(match.re.groups + 1)
+    ]
+    captures = "".join(
+        f"({names.get(i, '')}.{{{len(group)}}})" for i, group in enumerate(groups, 1)
+    )
+    stand_in = re.match(f"(?s).{{{len(whole)}}}(?={captures})", whole + "".join(groups))
+    assert stand_in
+    return stand_in.expand(replacement)
+
+
 def _replacements(
     pattern: Pattern[str], replacement: str, text: str, form: Callable[[str], str]
 ) -> Iterator[Tuple[int, int, str]]:
@@ -138,11 +160,27 @@ def _replacements(
         position += len(letter)
         ends += [position] * len(in_form)
     starts.append(position)
+
+    def expand(match: Match[str]) -> str:
+        def as_it_came(start: int, end: int) -> str:
+            if start == end:
+                return ""
+            if (start and starts[start - 1] == starts[start]) or (
+                starts[end - 1] == starts[end]
+            ):
+                return changed[start:end]  # It begins or ends inside a letter
+            # An invisible character belongs to what is before it. After the match it
+            # stays in the title anyway
+            stop = starts[end] if end < match.end() else ends[end - 1]
+            return text[starts[start] : stop]
+
+        return _expand(match, replacement, as_it_came)
+
     # Matches in the same letter, such as two of its marks, are one replacement
     runs: List[List[Match[str]]] = []
     for match in pattern.finditer(changed):
         if match.end() == match.start():
-            yield starts[match.start()], starts[match.start()], match.expand(replacement)
+            yield starts[match.start()], starts[match.start()], expand(match)
         elif runs and starts[match.start()] == starts[runs[-1][-1].end() - 1]:
             runs[-1].append(match)
         else:
@@ -153,7 +191,7 @@ def _replacements(
         new = changed[starts.index(starts[start]) : start]
         position = start
         for match in run:
-            new += changed[position : match.start()] + match.expand(replacement)
+            new += changed[position : match.start()] + expand(match)
             position = match.end()
         while starts[position] == starts[end - 1]:
             new += changed[position]

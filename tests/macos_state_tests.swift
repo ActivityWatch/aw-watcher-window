@@ -226,6 +226,7 @@ struct MacOSStateTests {
       expect(excludes(entry, title), "\(entry) must match \(title) whatever spaces it has")
     }
     expect(!excludes("Microsoft Edge", "Microsoft\u{200b}Edge"), "a space in an entry is still needed")
+    expect(!excludes("^cafe.$", "cafe\u{200b}\u{301}"), "a dot must not see the mark of a letter")
     expect(
       !excludes("\u{645}\u{6cc}\u{62e}", "\u{645}\u{6cc}\u{200c}\u{62e}"),
       "joiners change how the letters around them look"

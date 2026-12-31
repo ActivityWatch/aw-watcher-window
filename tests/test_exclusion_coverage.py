@@ -343,7 +343,7 @@ def test_a_rule_with_separate_marks_finds_nothing_else(pattern, title):
         (r"cafe|Geh\u00e4lter", "X", "cafe Geha\u0308lter", "X X"),
         (r"^\(\d+\) ", "", "(1) (2) cafe\u0301", "(2) cafe\u0301"),
         # Nothing is replaced twice
-        (r"(foo|caf\u00e9)", r"[\1]", "foo cafe\u0301", "[foo] [caf\u00e9]"),
+        (r"(foo|caf\u00e9)", r"[\1]", "foo cafe\u0301", "[foo] [cafe\u0301]"),
         (r"^\(\d+\) |e", "", "(1) (2) cafe\u0301", "(2) caf\u0301"),
         # What was rewritten before still is, also where the composed title has a shorter match
         (r"cafe.*|c", "", "cafe\u0301 secret", ""),
@@ -400,6 +400,8 @@ def test_exclusions_see_other_spaces_and_invisible_characters(text, entry):
     "text, entry",
     [
         ("Microsoft\u200bEdge", "Microsoft Edge"),
+        # A dot must not see the mark of a letter
+        ("cafe\u200b\u0301", "^cafe.$"),
         # Joiners change how the letters around them look
         (
             "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645",
@@ -427,14 +429,29 @@ def test_a_title_that_looks_different_is_kept(text, entry):
         ("^WhatsApp", "X", "\u200eWhatsApp", "\u200eX"),
         ("caf\u00e9", "X", "a cafe\u200b\u0301 b", "a X b"),
         (r"(\w+) x (\w+)", r"\2 x \1", "105\u00a0x\u00a0148", "148 x 105"),
+        # What a group stands for stays as it came as well, and nothing is there twice
+        (
+            "^(.*?) - Microsoft Edge$",
+            r"\1",
+            "1\u00a0000 - Microsoft\u200b Edge",
+            "1\u00a0000",
+        ),
+        (
+            "(?P<page>.*) - (Microsoft) Edge$",
+            r"[\g<page>]",
+            "a\u00a0b\u200f - Microsoft\u200b Edge",
+            "[a\u00a0b\u200f]",
+        ),
+        ("^(.*) x$", r"[\1]", "\u200ea\u00a0x\u200f", "\u200e[a]\u200f"),
+        ("(x)? (y)", r"\1\2\n", "a\u00a0y", "ay\n"),
         # Found in the title as it came, too, and not replaced twice
         ("a|b", "ab", "a\u00a0b", "ab\u00a0ab"),
         ("\u00a0", "", "a\u00a0b", "ab"),
         # Two accents around an invisible character: both were replaced before
         (".\u0301", "", "e\u0301\u200b\u0301", ""),
         # The rule changes only a space or an invisible character, next to an accent
-        ("(caf\u00e9)\\s", r"\1 ", "cafe\u0301\u00a0x", "caf\u00e9 x"),
-        ("(caf\u00e9)\u200b", r"\1", "cafe\u0301\u200bx", "caf\u00e9x"),
+        ("(caf\u00e9)\\s", r"\1 ", "cafe\u0301\u00a0x", "cafe\u0301 x"),
+        ("(caf\u00e9)\u200b", r"\1", "cafe\u0301\u200bx", "cafe\u0301x"),
         # Something is inserted, once, next to an invisible character
         ("^| x", "#", "\u200ea\u00a0x", "#\u200ea#"),
         (r"\b| x", "#", "\u200ea\u00a0x", "\u200e#a###"),

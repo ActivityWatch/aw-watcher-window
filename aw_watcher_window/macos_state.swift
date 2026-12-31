@@ -131,8 +131,8 @@ func mergePulsetime(secondsSinceLastSent: TimeInterval?) -> TimeInterval? {
   return seconds > maxMergeGap ? nil : seconds + 1
 }
 
-/// The text with only ordinary spaces and without invisible characters: how somebody would
-/// type it. Many web pages have U+00A0 for a space, and Edge puts U+200B into its own name.
+/// The composed text with only ordinary spaces and without invisible characters: how somebody
+/// would type it. Many web pages have U+00A0 for a space, and Edge puts U+200B into its own name.
 /// The same characters as in unicode_forms.py. The joiners U+200C and U+200D are not among
 /// them, they change how the letters around them look.
 func asTyped(_ text: String) -> String {
@@ -145,7 +145,8 @@ func asTyped(_ text: String) -> String {
     default: typed.append(scalar)
     }
   }
-  return String(typed)
+  // What is left out can have kept a letter and its mark apart
+  return String(typed).precomposedStringWithCanonicalMapping
 }
 
 /// Whether an entry has to see a text with each accent as a separate mark.
