@@ -175,3 +175,24 @@ def test_a_name_with_odd_characters_still_reports():
     client.add(f"aw-watcher-afk_{HOST}", "afkstatus", [(0, 120, {"status": "not-afk"})])
     report = build_report(client, HOST, START, END)
     assert report.workspaces[0].name == odd and report.workspaces[0].active == 60
+
+
+def test_afk_data_elsewhere_in_the_period_does_not_make_a_workspace_measured():
+    client = populated(afk=False)
+    # AFK observations exist for the first workspace only
+    client.add(f"aw-watcher-afk_{HOST}", "afkstatus", [(0, 60, {"status": "not-afk"})])
+    report = build_report(client, HOST, START, END)
+    w = by_name(report)
+    assert w["Client A"].active == 60
+    assert w["私用"].active is None  # not 0: nobody observed it
+    text = format_report(report)
+    assert "unavailable where the AFK watcher recorded nothing" in text
+
+
+def test_partial_afk_coverage_is_marked():
+    client = populated(afk=False)
+    client.add(f"aw-watcher-afk_{HOST}", "afkstatus", [(0, 30, {"status": "not-afk"})])
+    report = build_report(client, HOST, START, END)
+    w = by_name(report)["Client A"]
+    assert (w.active, w.afk_covered) == (30, 30)
+    assert "0:00:30*" in format_report(report)

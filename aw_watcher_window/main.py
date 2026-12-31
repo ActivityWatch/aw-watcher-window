@@ -20,7 +20,7 @@ from .research_filter import transform as research_transform
 from .macos_cli import build_swift_command
 from .macos_permissions import background_ensure_permissions
 from .unicode_forms import found_in
-from .workspace import DesktopTimeline, unsupported_reason
+from .workspace import DesktopTimeline, read_x11_root_property, unsupported_reason
 
 logger = logging.getLogger(__name__)
 
@@ -256,11 +256,9 @@ def main():
             if reason:
                 logger.warning("Not tracking workspaces: %s", reason)
             else:
-                from . import xlib
-
                 desktop_timeline = DesktopTimeline(
                     client,
-                    xlib.read_root_property,
+                    read_x11_root_property,
                     compute_pulsetime(args.poll_time),
                 )
                 logger.info(

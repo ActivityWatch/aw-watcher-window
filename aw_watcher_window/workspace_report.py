@@ -39,6 +39,7 @@ class WorkspaceTime:
     name: str
     on_workspace: float
     active: Optional[float] = None
+    afk_covered: Optional[float] = None
     apps: List[Tuple[str, float]] = field(default_factory=list)
 
 
@@ -127,6 +128,7 @@ def build_report(
             + f"afk = query_bucket({_literal(afk)});\n"
             + 'not_afk = filter_keyvals(afk, "status", ["not-afk"]);\n'
             + "active = filter_period_intersect(desktops, not_afk);\n"
+            + "seen = filter_period_intersect(desktops, afk);\n"
         )
         if win:
             query += (
@@ -134,10 +136,18 @@ def build_report(
                 "windows = filter_period_intersect(windows, active);\n"
                 'apps = sort_by_duration(merge_events_by_keys(windows, ["app"]));\n'
             )
-            query += 'RETURN = {"active": sum_durations(active), "apps": apps};'
+            apps = '"apps": apps'
         else:
-            query += 'RETURN = {"active": sum_durations(active), "apps": []};'
+            apps = '"apps": []'
+        query += (
+            'RETURN = {"active": sum_durations(active), '
+            f'"afk_covered": sum_durations(seen), {apps}}};'
+        )
         result = client.query(query, period)[0]
+        entry.afk_covered = float(result["afk_covered"])
+        # AFK observations elsewhere in the period say nothing about this workspace.
+        if entry.afk_covered <= 0:
+            continue
         entry.active = float(result["active"])
         entry.apps = [(e["data"]["app"], float(e["duration"])) for e in result["apps"]]
     return report
@@ -150,9 +160,17 @@ def _hms(seconds: float) -> str:
 
 def format_report(report: Report, top_apps: int = 3) -> str:
     lines = [f"{'workspace':<28} {'on workspace':>12} {'active':>12}"]
+    partial = False
     for w in sorted(report.workspaces, key=lambda w: -w.on_workspace):
         shown = w.name or "(unnamed)"
         active = _hms(w.active) if w.active is not None else "unavailable"
+        if (
+            w.active is not None
+            and w.afk_covered is not None
+            and w.afk_covered < w.on_workspace - 1
+        ):
+            active += "*"
+            partial = True
         lines.append(f"{shown:<28} {_hms(w.on_workspace):>12} {active:>12}")
         for app, seconds in w.apps[:top_apps]:
             lines.append(f"    {app:<24} {_hms(seconds):>12}")
@@ -165,6 +183,12 @@ def format_report(report: Report, top_apps: int = 3) -> str:
     lines.append(
         "On workspace is how long it was in view; active is the not-afk part of that."
     )
+    if any(
+        w.active is None for w in report.workspaces
+    ) and report.active_unavailable is None:
+        lines.append("Active time unavailable where the AFK watcher recorded nothing.")
+    if partial:
+        lines.append("* The AFK watcher covers only part of this time; active is what it covered.")
     return "\n".join(lines)
 
 

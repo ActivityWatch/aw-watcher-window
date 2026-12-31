@@ -304,15 +304,37 @@ def test_the_workspace_is_sampled_with_no_focused_window():
     assert len(client.beats) == 3
 
 
-@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="argument parsing is shared")
-def test_workspace_tracking_is_off_unless_asked_for():
-    from aw_watcher_window import config
+def parse_with(monkeypatch, config, *argv):
+    """parse_args with a fixed config, so a user's own config file cannot matter."""
+    from aw_watcher_window import config as config_module
 
-    with mock.patch.object(sys, "argv", ["aw-watcher-window"]):
-        assert config.parse_args().track_workspaces is False
-    with mock.patch.object(sys, "argv", ["aw-watcher-window", "--track-workspaces"]):
-        assert config.parse_args().track_workspaces is True
-    with mock.patch.object(
-        sys, "argv", ["aw-watcher-window", "--track-workspaces", "--no-track-workspaces"]
-    ), pytest.raises(SystemExit):
-        config.parse_args()
+    base = {"exclude_title": False, "exclude_titles": [], "poll_time": 1.0, "strategy_macos": "swift"}
+    monkeypatch.setattr(config_module, "load_config", lambda: {**base, **config})
+    monkeypatch.setattr(sys, "argv", ["aw-watcher-window", *argv])
+    return config_module.parse_args()
+
+
+def test_workspace_tracking_is_off_unless_asked_for(monkeypatch):
+    assert parse_with(monkeypatch, {}).track_workspaces is False
+    assert parse_with(monkeypatch, {}, "--track-workspaces").track_workspaces is True
+
+
+def test_the_config_file_turns_it_on_and_the_flag_overrides_it(monkeypatch):
+    on = {"track_workspaces": True}
+    assert parse_with(monkeypatch, on).track_workspaces is True
+    assert parse_with(monkeypatch, on, "--no-track-workspaces").track_workspaces is False
+
+
+def test_the_two_flags_exclude_each_other(monkeypatch):
+    with pytest.raises(SystemExit):
+        parse_with(monkeypatch, {}, "--track-workspaces", "--no-track-workspaces")
+
+
+def test_the_x_connection_is_not_opened_until_the_first_sample():
+    import subprocess
+
+    code = (
+        "import sys, aw_watcher_window.main, aw_watcher_window.workspace;"
+        "sys.exit('aw_watcher_window.xlib' in sys.modules)"
+    )
+    assert subprocess.run([sys.executable, "-c", code]).returncode == 0

@@ -200,6 +200,19 @@ class DesktopTimeline:
         return read_workspace(self.read)
 
 
+def read_x11_root_property(name: str):
+    """
+    The reader for a real display.
+
+    xlib connects to the display when it is imported. Importing it here, at the
+    first sample, keeps a missing display or authorisation an error of the poll,
+    skipped and tried again, as for window events, not a failure to start.
+    """
+    from . import xlib
+
+    return xlib.read_root_property(name)
+
+
 def unsupported_reason(
     platform: str, research_enabled: bool, env: Dict[str, str]
 ) -> Optional[str]:
