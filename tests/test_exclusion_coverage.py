@@ -438,6 +438,8 @@ def test_a_title_that_looks_different_is_kept(text, entry):
         # Something is inserted, once, next to an invisible character
         ("^| x", "#", "\u200ea\u00a0x", "#\u200ea#"),
         (r"\b| x", "#", "\u200ea\u00a0x", "\u200e#a###"),
+        # The rule itself finds a place on each side of the invisible character
+        (r"\b", "#", "a\u200bb", "#a#\u200b#b#"),
         # Nothing to do with the rule
         ("bank", "X", "a\u00a0b\u200b", "a\u00a0b\u200b"),
     ],

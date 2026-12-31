@@ -178,7 +178,14 @@ def replace_in(pattern: Pattern[str], replacement: str, text: str) -> str:
     if all(map(finds_the_same, forms)):
         return as_it_came
 
-    found = [r for form in forms for r in _replacements(pattern, replacement, text, form)]
+    found: List[Tuple[int, int, str]] = []
+    # What is found with the invisible characters in the text, too
+    places = {match.span() for match in pattern.finditer(text)}
+    for form in forms:
+        replacements = list(_replacements(pattern, replacement, text, form))
+        found += replacements
+        if form in (composed, _decomposed):
+            places.update(r[:2] for r in replacements)
     found += [
         (m.start(), m.end(), m.expand(replacement)) for m in pattern.finditer(text)
     ]
@@ -190,10 +197,14 @@ def replace_in(pattern: Pattern[str], replacement: str, text: str) -> str:
             groups
             and groups[-1][0][0] == group_end
             and match[0] == match[1]
-            and not as_typed(text[group_end : match[0]])
+            and (
+                match[0] == group_end
+                or match[:2] not in places
+                and not as_typed(text[group_end : match[0]])
+            )
         ):
-            # Both only insert something, and at the same place for somebody who reads it:
-            # before and after an invisible character
+            # Both only insert something, and at the same place, also if an invisible
+            # character is in between that only the typed form leaves out
             continue
         if groups and match[0] < group_end:
             groups[-1].append(match)
