@@ -215,6 +215,22 @@ struct MacOSStateTests {
     ] {
       expect(!excludes(entry, title), "\(entry) must not start to exclude \(title)")
     }
+    // The same on the screen, but with spaces and invisible characters that nobody types
+    for (entry, title) in [
+      ("105 x 148 mm", "Tarjeta (105\u{a0}x\u{a0}148\u{a0}mm)"), ("1 000 \u{20ac}", "Prix : 1\u{202f}000 \u{20ac}"),
+      ("Microsoft Edge", "Docs - Work - Microsoft\u{200b} Edge"), ("^WhatsApp$", "\u{200e}WhatsApp"),
+      ("^caf\u{e9}$", "cafe\u{200b}\u{301}"), ("^caf[ae]\u{301}$", "cafe\u{200b}\u{301}"),
+      // An entry that has such a character goes on matching
+      ("105\u{a0}x", "105\u{a0}x"), ("105\\xa0x", "105\u{a0}x"), ("Microsoft. Edge", "Microsoft\u{200b} Edge"),
+    ] {
+      expect(excludes(entry, title), "\(entry) must match \(title) whatever spaces it has")
+    }
+    expect(!excludes("Microsoft Edge", "Microsoft\u{200b}Edge"), "a space in an entry is still needed")
+    expect(!excludes("^cafe.$", "cafe\u{200b}\u{301}"), "a dot must not see the mark of a letter")
+    expect(
+      !excludes("\u{645}\u{6cc}\u{62e}", "\u{645}\u{6cc}\u{200c}\u{62e}"),
+      "joiners change how the letters around them look"
+    )
     print("macOS foreground state tests passed")
   }
 }

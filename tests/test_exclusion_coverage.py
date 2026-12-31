@@ -343,7 +343,7 @@ def test_a_rule_with_separate_marks_finds_nothing_else(pattern, title):
         (r"cafe|Geh\u00e4lter", "X", "cafe Geha\u0308lter", "X X"),
         (r"^\(\d+\) ", "", "(1) (2) cafe\u0301", "(2) cafe\u0301"),
         # Nothing is replaced twice
-        (r"(foo|caf\u00e9)", r"[\1]", "foo cafe\u0301", "[foo] [caf\u00e9]"),
+        (r"(foo|caf\u00e9)", r"[\1]", "foo cafe\u0301", "[foo] [cafe\u0301]"),
         (r"^\(\d+\) |e", "", "(1) (2) cafe\u0301", "(2) caf\u0301"),
         # What was rewritten before still is, also where the composed title has a shorter match
         (r"cafe.*|c", "", "cafe\u0301 secret", ""),
@@ -361,3 +361,115 @@ def test_app_scope_sees_accents_however_they_are_stored():
     typed, on_mac = _forms("Aper\u00e7u")
     rules = _rules("bank", action="drop", app=typed)
     assert transform_window({"app": on_mac, "title": "bank"}, privacy_filter_rules=rules) is None
+
+
+# ---------------------------------------------------------------------------
+# Spaces and invisible characters that nobody types, but titles have
+
+# (what the title has, an entry that somebody types): the same on the screen
+LOOKALIKES = [
+    ("Tarjeta (105\u00a0x\u00a0148\u00a0mm)", r"105 x 148 mm"),
+    ("Prix : 1\u202f000 \u20ac", "1 000 \u20ac"),
+    ("Docs - Work - Microsoft\u200b Edge", "Microsoft Edge"),
+    ("\u200eWhatsApp", "^WhatsApp$"),
+    ("cafe\u200b\u0301", "^caf\u00e9$"),
+    ("cafe\u200b\u0301", "^caf[ae]\u0301$"),
+    # The entry itself has such a character, for example copied from the title
+    ("105\u00a0x", "105\u00a0x"),
+    ("105\u00a0x", r"105\xa0x"),
+    ("Microsoft\u200b Edge", "Microsoft. Edge"),
+]
+
+
+@pytest.mark.parametrize("text, entry", LOOKALIKES)
+def test_exclusions_see_other_spaces_and_invisible_characters(text, entry):
+    pattern = try_compile_regex(entry)
+    result = transform_window({"app": "x", "title": text}, exclude_titles=[pattern])
+    assert result["title"] == "excluded"
+    assert transform_window({"app": text, "title": ""}, exclude_apps=[pattern]) is None
+    for action, expected in [
+        ("drop", None),
+        ("redact", {"app": "x", "title": "excluded"}),
+    ]:
+        rules = _rules(entry, action=action)
+        window = {"app": "x", "title": text}
+        assert transform_window(window, privacy_filter_rules=rules) == expected
+
+
+@pytest.mark.parametrize(
+    "text, entry",
+    [
+        ("Microsoft\u200bEdge", "Microsoft Edge"),
+        # A dot must not see the mark of a letter
+        ("cafe\u200b\u0301", "^cafe.$"),
+        # Joiners change how the letters around them look
+        (
+            "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645",
+            "\u0645\u06cc\u062e\u0648\u0627\u0647\u0645",
+        ),
+    ],
+)
+def test_a_title_that_looks_different_is_kept(text, entry):
+    window = {"app": "x", "title": text}
+    result = transform_window(dict(window), exclude_titles=[try_compile_regex(entry)])
+    assert result == window
+
+
+@pytest.mark.parametrize(
+    "pattern, replacement, title, expected",
+    [
+        # Only the match is replaced, the rest stays as it came
+        (" - Microsoft Edge$", "", "1\u00a0000 - Microsoft\u200b Edge", "1\u00a0000"),
+        (
+            "105 x 148",
+            "X",
+            "a\u00a0b 105\u00a0x\u00a0148\u00a0mm",
+            "a\u00a0b X\u00a0mm",
+        ),
+        ("^WhatsApp", "X", "\u200eWhatsApp", "\u200eX"),
+        ("caf\u00e9", "X", "a cafe\u200b\u0301 b", "a X b"),
+        (r"(\w+) x (\w+)", r"\2 x \1", "105\u00a0x\u00a0148", "148 x 105"),
+        # What a group stands for stays as it came as well, and nothing is there twice
+        (
+            "^(.*?) - Microsoft Edge$",
+            r"\1",
+            "1\u00a0000 - Microsoft\u200b Edge",
+            "1\u00a0000",
+        ),
+        (
+            "(?P<page>.*) - (Microsoft) Edge$",
+            r"[\g<page>]",
+            "a\u00a0b\u200f - Microsoft\u200b Edge",
+            "[a\u00a0b\u200f]",
+        ),
+        ("^(.*) x$", r"[\1]", "\u200ea\u00a0x\u200f", "\u200e[a]\u200f"),
+        ("(x)? (y)", r"\1\2\n", "a\u00a0y", "ay\n"),
+        # Found in the title as it came, too, and not replaced twice
+        ("a|b", "ab", "a\u00a0b", "ab\u00a0ab"),
+        ("\u00a0", "", "a\u00a0b", "ab"),
+        # Two accents around an invisible character: both were replaced before
+        (".\u0301", "", "e\u0301\u200b\u0301", ""),
+        # The rule changes only a space or an invisible character, next to an accent
+        ("(caf\u00e9)\\s", r"\1 ", "cafe\u0301\u00a0x", "cafe\u0301 x"),
+        ("(caf\u00e9)\u200b", r"\1", "cafe\u0301\u200bx", "cafe\u0301x"),
+        # Something is inserted, once, next to an invisible character
+        ("^| x", "#", "\u200ea\u00a0x", "#\u200ea#"),
+        (r"\b| x", "#", "\u200ea\u00a0x", "\u200e#a###"),
+        # The rule itself finds a place on each side of the invisible character
+        (r"\b", "#", "a\u200bb", "#a#\u200b#b#"),
+        # Nothing to do with the rule
+        ("bank", "X", "a\u00a0b\u200b", "a\u00a0b\u200b"),
+    ],
+)
+def test_rewrite_sees_other_spaces_and_invisible_characters(
+    pattern, replacement, title, expected
+):
+    rules = _rules(pattern, action="rewrite", replacement=replacement)
+    window = {"app": "x", "title": title}
+    assert transform_window(window, privacy_filter_rules=rules)["title"] == expected
+
+
+def test_a_rule_for_an_app_sees_invisible_characters_in_its_name():
+    rules = _rules("Anna", action="drop", app="WhatsApp")
+    window = {"app": "\u200eWhatsApp", "title": "Anna"}
+    assert transform_window(window, privacy_filter_rules=rules) is None
