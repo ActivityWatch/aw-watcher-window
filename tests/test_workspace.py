@@ -1,0 +1,318 @@
+"""The opt-in workspace timeline: reading, skipping bad samples, one writer, off by default."""
+
+import importlib
+import logging
+import sys
+from unittest import mock
+
+import pytest
+
+from aw_watcher_window.exceptions import FatalError
+from aw_watcher_window.workspace import (
+    EVENT_TYPE,
+    DesktopTimeline,
+    bucket_id,
+    decode_names,
+    desktop_id,
+    read_workspace,
+    unsupported_reason,
+)
+
+watcher_main = importlib.import_module("aw_watcher_window.main")
+
+
+def reader(props):
+    """A root window with these properties; a callable value is called per read."""
+
+    def read(name):
+        value = props.get(name)
+        return value() if callable(value) else value
+
+    return read
+
+
+def names(*labels):
+    return b"".join(label.encode("utf-8") + b"\0" for label in labels)
+
+
+def ewmh(current, labels, count=None):
+    return {
+        "_NET_CURRENT_DESKTOP": [current],
+        "_NET_DESKTOP_NAMES": names(*labels),
+        "_NET_NUMBER_OF_DESKTOPS": [len(labels) if count is None else count],
+    }
+
+
+def test_reads_the_workspace_in_view_by_name():
+    data, why = read_workspace(reader(ewmh(1, ["Client A", "私用"])))
+    assert why is None
+    assert data == {
+        "desktop_id": desktop_id("私用"),
+        "desktop_name": "私用",
+        "desktop_index": 1,
+    }
+
+
+def test_identity_is_the_name_not_the_index():
+    first, _ = read_workspace(reader(ewmh(0, ["Client A", "B"])))
+    moved, _ = read_workspace(reader(ewmh(1, ["B", "Client A"])))
+    other, _ = read_workspace(reader(ewmh(1, ["B", "Client A"])))
+    reused, _ = read_workspace(reader(ewmh(2, ["x", "y", "Client A"])))
+    renamed, _ = read_workspace(reader(ewmh(0, ["Client A2", "B"])))
+    assert moved is not None and other is not None
+    # equal labels combine, wherever the desktop sits
+    assert first["desktop_id"] == reused["desktop_id"]
+    assert first["desktop_index"] != reused["desktop_index"]
+    # a rename is a new group
+    assert renamed["desktop_id"] != first["desktop_id"]
+
+
+def test_id_is_safe_in_a_query_literal_for_any_name():
+    for label in ['say "hi"', "a\\b", "x;y", "line\nbreak", "'q'", ""]:
+        assert desktop_id(label).replace("-", "").replace(":", "").isalnum()
+
+
+def test_an_unnamed_desktop_that_exists_is_recorded_without_a_name():
+    props = ewmh(2, ["Only one"], count=3)
+    data, why = read_workspace(reader(props))
+    assert why is None and data["desktop_name"] == ""
+
+
+@pytest.mark.parametrize(
+    "props, fragment",
+    [
+        ({}, "_NET_CURRENT_DESKTOP"),
+        ({"_NET_CURRENT_DESKTOP": [0]}, "_NET_DESKTOP_NAMES"),
+        (
+            {"_NET_CURRENT_DESKTOP": [0], "_NET_DESKTOP_NAMES": b"\xff\xfe\0"},
+            "UTF-8",
+        ),
+        (ewmh(5, ["a", "b"]), "outside"),
+        (ewmh(-1, ["a", "b"]), "outside"),
+        (
+            {"_NET_CURRENT_DESKTOP": [3], "_NET_DESKTOP_NAMES": names("a")},
+            "no desktop count",
+        ),
+        ({"_NET_CURRENT_DESKTOP": [], "_NET_DESKTOP_NAMES": names("a")}, "_NET_CURRENT_DESKTOP"),
+    ],
+)
+def test_malformed_or_missing_properties_skip_the_sample(props, fragment):
+    data, why = read_workspace(reader(props))
+    assert data is None
+    assert fragment in why
+
+
+def test_a_switch_between_reads_is_read_again():
+    answers = iter([[0], [1], [1], [1]])
+    props = ewmh(0, ["a", "b"])
+    props["_NET_CURRENT_DESKTOP"] = lambda: next(answers)
+    data, why = read_workspace(reader(props))
+    assert why is None and data["desktop_name"] == "b"
+
+
+def test_a_workspace_that_never_settles_is_skipped():
+    counter = iter(range(100))
+    props = ewmh(0, ["a", "b"])
+    props["_NET_CURRENT_DESKTOP"] = lambda: [next(counter) % 2]
+    data, why = read_workspace(reader(props))
+    assert data is None and "kept changing" in why
+
+
+def test_decode_names_drops_only_the_final_terminator():
+    assert decode_names(names("a", "", "c")) == ["a", "", "c"]
+    assert decode_names("ab\0".encode("latin1")) == ["ab"]
+
+
+class FakeClient:
+    client_name = "aw-watcher-window"
+    client_hostname = "host"
+
+    def __init__(self, buckets=None, down=False, create_fails=False):
+        self.buckets = buckets or {}
+        self.down = down
+        self.create_fails = create_fails
+        self.created = []
+        self.beats = []
+
+    def get_buckets(self):
+        if self.down:
+            raise ConnectionError("server down")
+        return self.buckets
+
+    def create_bucket(self, bid, type_, queued=False):
+        self.created.append((bid, type_, queued))
+        if self.create_fails and not queued:
+            raise ConnectionError("cannot create")
+
+    def heartbeat(self, bid, event, pulsetime, queued=False):
+        self.beats.append((bid, event.data, pulsetime))
+
+
+def timeline(client, props, pulse=2.5):
+    return DesktopTimeline(client, reader(props), pulse)
+
+
+def test_heartbeats_go_to_their_own_bucket_with_the_poll_pulsetime():
+    client = FakeClient()
+    t = timeline(client, ewmh(0, ["Client A"]))
+    t.poll()
+    t.poll()
+    # created now, and registered with the queue for a replaced server
+    assert client.created == [
+        (bucket_id("host"), EVENT_TYPE, False),
+        (bucket_id("host"), EVENT_TYPE, True),
+    ]
+    assert [b[0] for b in client.beats] == [bucket_id("host")] * 2
+    # the first heartbeat of a run never extends an earlier event
+    assert [b[2] for b in client.beats] == [0.0, 2.5]
+
+
+def test_a_skipped_sample_does_not_let_the_next_extend_the_span_before_it(caplog):
+    client = FakeClient()
+    props = ewmh(0, ["Client A"])
+    t = timeline(client, props)
+    t.poll()
+    good = props["_NET_DESKTOP_NAMES"]
+    props["_NET_DESKTOP_NAMES"] = None
+    with caplog.at_level(logging.WARNING):
+        t.poll()
+        t.poll()
+    props["_NET_DESKTOP_NAMES"] = good
+    t.poll()
+    assert [b[2] for b in client.beats] == [0.0, 0.0]
+    # said once, not on every poll
+    assert sum("Skipping workspace samples" in r.message for r in caplog.records) == 1
+
+
+def test_a_failing_reader_skips_samples_but_a_closed_display_is_fatal():
+    client = FakeClient()
+
+    def broken(_name):
+        raise RuntimeError("boom")
+
+    DesktopTimeline(client, broken, 1.0).poll()
+    assert client.beats == []
+
+    def closed(_name):
+        raise FatalError()
+
+    with pytest.raises(FatalError):
+        DesktopTimeline(client, closed, 1.0).poll()
+
+
+def test_another_writer_for_this_host_turns_tracking_off(caplog):
+    other = {
+        "aw-watcher-desktop_host": {
+            "type": EVENT_TYPE,
+            "hostname": "host",
+            "client": "some-other-watcher",
+        }
+    }
+    client = FakeClient(other)
+    t = timeline(client, ewmh(0, ["Client A"]))
+    with caplog.at_level(logging.ERROR):
+        t.poll()
+        t.poll()
+    assert client.beats == [] and client.created == []
+    assert t.disabled
+    assert "already records the desktop" in caplog.text
+
+
+def test_our_own_bucket_and_other_hosts_are_not_a_collision():
+    buckets = {
+        "aw-watcher-desktop_host": {
+            "type": EVENT_TYPE,
+            "hostname": "host",
+            "client": "aw-watcher-window",
+        },
+        "aw-watcher-desktop_other": {
+            "type": EVENT_TYPE,
+            "hostname": "other",
+            "client": "some-other-watcher",
+        },
+    }
+    client = FakeClient(buckets)
+    timeline(client, ewmh(0, ["a"])).poll()
+    assert len(client.beats) == 1
+
+
+def test_no_heartbeat_goes_out_if_the_bucket_cannot_be_created():
+    client = FakeClient(create_fails=True)
+    t = timeline(client, ewmh(0, ["a"]))
+    t.poll()
+    assert client.beats == [] and not t.disabled
+
+
+def test_an_existing_bucket_of_ours_is_not_created_again():
+    own = {"aw-watcher-desktop_host": {"type": EVENT_TYPE, "hostname": "host", "client": "aw-watcher-window"}}
+    client = FakeClient(own)
+    timeline(client, ewmh(0, ["a"])).poll()
+    assert client.created == [("aw-watcher-desktop_host", EVENT_TYPE, True)]
+
+
+def test_nothing_is_sent_until_the_server_can_be_asked():
+    client = FakeClient(down=True)
+    t = timeline(client, ewmh(0, ["a"]))
+    t.poll()
+    assert client.beats == [] and not t.disabled
+    client.down = False
+    t.poll()
+    assert len(client.beats) == 1
+
+
+@pytest.mark.parametrize(
+    "platform, research, env, fragment",
+    [
+        ("darwin", False, {}, "Linux"),
+        ("win32", False, {}, "Linux"),
+        ("linux", True, {}, "Research"),
+        ("linux", False, {"XDG_SESSION_TYPE": "wayland"}, "Wayland"),
+        ("linux", False, {"WAYLAND_DISPLAY": "wayland-0"}, "Wayland"),
+    ],
+)
+def test_unsupported_environments_say_so(platform, research, env, fragment):
+    assert fragment in unsupported_reason(platform, research, env)
+
+
+def test_x11_without_research_is_supported():
+    assert unsupported_reason("linux", False, {"XDG_SESSION_TYPE": "x11"}) is None
+
+
+def run_loop(timeline_obj, polls=2):
+    """Run heartbeat_loop for a few polls; the window side is a plain window."""
+    sleeps = []
+
+    def stop_after(_):
+        sleeps.append(1)
+        if len(sleeps) >= polls:
+            raise KeyboardInterrupt
+
+    client = FakeClient()
+    with mock.patch.object(watcher_main, "get_current_window", return_value=None), mock.patch.object(
+        watcher_main, "sleep", side_effect=stop_after
+    ), mock.patch("os.getppid", return_value=2):
+        with pytest.raises(KeyboardInterrupt):
+            watcher_main.heartbeat_loop(
+                client, "aw-watcher-window_host", 1.0, None, desktop_timeline=timeline_obj
+            )
+
+
+def test_the_workspace_is_sampled_with_no_focused_window():
+    client = FakeClient()
+    t = timeline(client, ewmh(0, ["Client A"]))
+    run_loop(t, polls=3)
+    assert len(client.beats) == 3
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="argument parsing is shared")
+def test_workspace_tracking_is_off_unless_asked_for():
+    from aw_watcher_window import config
+
+    with mock.patch.object(sys, "argv", ["aw-watcher-window"]):
+        assert config.parse_args().track_workspaces is False
+    with mock.patch.object(sys, "argv", ["aw-watcher-window", "--track-workspaces"]):
+        assert config.parse_args().track_workspaces is True
+    with mock.patch.object(
+        sys, "argv", ["aw-watcher-window", "--track-workspaces", "--no-track-workspaces"]
+    ), pytest.raises(SystemExit):
+        config.parse_args()

@@ -49,6 +49,23 @@ def _get_current_window_id() -> Optional[int]:
     return window_id if window_id != 0 else None
 
 
+def read_root_property(name: str):
+    """
+    Value of a root window property, or None if it is not set.
+
+    For the workspace timeline, which reads the desktop in view, not a window's.
+    """
+    try:
+        prop = screen.root.get_full_property(display.get_atom(name), X.AnyPropertyType)
+    except Xlib.error.ConnectionClosedError:
+        try:
+            logger.warning("X server closed connection, exiting")
+        except OSError:
+            pass
+        raise FatalError()
+    return None if prop is None else prop.value
+
+
 def _get_window(window_id: int) -> Window:
     return display.create_resource_object("window", window_id)
 
