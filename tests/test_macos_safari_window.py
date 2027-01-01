@@ -173,44 +173,84 @@ def _formats():
     return [("", ", Private Browsing"), ("ส่วนตัว", "")]
 
 
-def test_applescript_private_safari_title_is_hidden(monkeypatch):
+class _Script:
+    """Stands in for the compiled AppleScript and what System Events tells it."""
+
+    def __init__(self, app, title):
+        self.output = app + "\n" + title
+
+    def executeAndReturnError_(self, _):
+        return self, None
+
+    def stringValue(self):
+        return self.output
+
+
+@pytest.fixture
+def get_info(monkeypatch):
     monkeypatch.setattr(macos_applescript, "_safari_private_formats", _formats())
-    assert macos_applescript._apply_safari_privacy(
-        {"app": "Safari", "title": "Secret, Private Browsing"}
-    ) == {"app": "Safari", "title": "", "incognito": True}
+    monkeypatch.setattr(
+        macos_applescript,
+        "_inspector_prefixes",
+        ("Web Inspector — ", "Inspector web: "),
+    )
+
+    def get(app, title):
+        monkeypatch.setattr(macos_applescript, "script", _Script(app, title))
+        return macos_applescript.getInfo()
+
+    return get
 
 
-def test_applescript_private_safari_title_other_language(monkeypatch):
+@pytest.mark.parametrize(
+    "title",
     # Thai format puts the marker before the title.
-    monkeypatch.setattr(macos_applescript, "_safari_private_formats", _formats())
-    assert macos_applescript._apply_safari_privacy(
-        {"app": "Safari", "title": "ส่วนตัวSecret"}
-    ) == {"app": "Safari", "title": "", "incognito": True}
+    ["Secret, Private Browsing", "ส่วนตัวSecret"],
+)
+def test_applescript_private_safari_title_is_hidden(get_info, title):
+    assert get_info("Safari", title) == {
+        "app": "Safari",
+        "title": "",
+        "incognito": True,
+    }
 
 
-def test_applescript_normal_safari_title_is_unchanged(monkeypatch):
-    monkeypatch.setattr(macos_applescript, "_safari_private_formats", _formats())
-    info = {"app": "Safari", "title": "Example"}
-    assert macos_applescript._apply_safari_privacy(info) == info
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Web Inspector — https://secret.example",
+        "Inspector web: secret.example — Secret",
+    ],
+)
+def test_applescript_web_inspector_title_is_hidden(get_info, title):
+    assert get_info("Safari", title) == {"app": "Safari", "title": ""}
 
 
-def test_applescript_page_mentioning_private_browsing_is_unchanged(monkeypatch):
-    monkeypatch.setattr(macos_applescript, "_safari_private_formats", _formats())
-    info = {"app": "Safari", "title": "How to use Private Browsing in Safari"}
-    assert macos_applescript._apply_safari_privacy(info) == info
+@pytest.mark.parametrize(
+    "app,title",
+    [
+        ("Safari", "Example"),
+        ("Safari", "How to use Private Browsing in Safari"),
+        ("Safari", "Extensions"),
+        ("NotSafari", "Secret, Private Browsing"),
+        ("NotSafari", "Web Inspector — https://example.com"),
+    ],
+)
+def test_applescript_other_titles_are_unchanged(get_info, app, title):
+    assert get_info(app, title) == {"app": app, "title": title}
 
 
-def test_applescript_unreadable_formats_hide_safari_title(monkeypatch):
+def test_applescript_unreadable_formats_hide_safari_title(get_info, monkeypatch):
     monkeypatch.setattr(macos_applescript, "_safari_private_formats", [])
-    assert macos_applescript._apply_safari_privacy(
-        {"app": "Safari", "title": "Example"}
-    ) == {"app": "Safari", "title": ""}
+    assert get_info("Safari", "Example") == {"app": "Safari", "title": ""}
 
 
-def test_applescript_other_app_with_same_title_is_unchanged(monkeypatch):
-    monkeypatch.setattr(macos_applescript, "_safari_private_formats", _formats())
-    info = {"app": "NotSafari", "title": "Secret, Private Browsing"}
-    assert macos_applescript._apply_safari_privacy(info) == info
+def test_applescript_unreadable_inspector_formats_keep_other_titles(
+    get_info, monkeypatch
+):
+    monkeypatch.setattr(macos_applescript, "_inspector_prefixes", None)
+    monkeypatch.setattr(macos_applescript, "_INSPECTOR_RESOURCES", "/nonexistent/")
+    assert get_info("Safari", "Example") == {"app": "Safari", "title": "Example"}
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="needs macOS")
@@ -222,3 +262,12 @@ def test_applescript_reads_the_private_title_formats_of_safari(monkeypatch):
         prefix == "" and suffix == ", Private Browsing"
         for prefix, suffix in formats
     )
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="needs macOS")
+def test_applescript_reads_the_title_formats_of_web_inspector(monkeypatch):
+    monkeypatch.setattr(macos_applescript, "_inspector_prefixes", None)
+    prefixes = macos_applescript._load_inspector_prefixes()
+    assert len(prefixes) >= 30
+    assert "Web Inspector — " in prefixes
+    assert "Inspector web: " in prefixes

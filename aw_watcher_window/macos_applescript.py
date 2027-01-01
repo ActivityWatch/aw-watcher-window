@@ -36,9 +36,42 @@ return frontAppName & "
 script = None
 
 _SAFARI_RESOURCES = "/System/Library/PrivateFrameworks/Safari.framework/Resources/"
+_INSPECTOR_RESOURCES = (
+    "/System/Library/PrivateFrameworks/WebInspector.framework/Resources/"
+)
+_INSPECTOR_KEYS = (
+    "Web Inspector — %@",
+    "Web Inspector — %@ — %@",
+    "Web Inspector — %@ — %@ — %@",
+)
 _PLACEHOLDER = re.compile(r"%(?:\[[a-z]+\])?@")
 
 _safari_private_formats: Optional[List[Tuple[str, str]]] = None
+_inspector_prefixes: Optional[Tuple[str, ...]] = None
+
+
+def _read_tables(resources: str) -> List[Any]:
+    """Read a framework's Localizable.strings in every localization."""
+    if NSFileManager is None:
+        return []
+    try:
+        folders = (
+            NSFileManager.defaultManager().contentsOfDirectoryAtPath_error_(
+                resources, None
+            )[0]
+            or []
+        )
+    except Exception:
+        folders = []
+
+    tables = (
+        NSDictionary.dictionaryWithContentsOfFile_(
+            resources + str(folder) + "/Localizable.strings"
+        )
+        for folder in folders
+        if str(folder).endswith(".lproj")
+    )
+    return [table for table in tables if table is not None]
 
 
 def _load_safari_private_formats() -> List[Tuple[str, str]]:
@@ -48,28 +81,7 @@ def _load_safari_private_formats() -> List[Tuple[str, str]]:
         return _safari_private_formats
 
     formats: List[Tuple[str, str]] = []
-    if NSFileManager is None:
-        _safari_private_formats = formats
-        return formats
-    try:
-        folders = (
-            NSFileManager.defaultManager().contentsOfDirectoryAtPath_error_(
-                _SAFARI_RESOURCES, None
-            )[0]
-            or []
-        )
-    except Exception:
-        folders = []
-
-    for folder in folders:
-        name = str(folder)
-        if not name.endswith(".lproj"):
-            continue
-        table = NSDictionary.dictionaryWithContentsOfFile_(
-            _SAFARI_RESOURCES + name + "/Localizable.strings"
-        )
-        if table is None:
-            continue
+    for table in _read_tables(_SAFARI_RESOURCES):
         fmt = table.objectForKey_("%@, Private Browsing")
         if not fmt:
             continue
@@ -78,11 +90,32 @@ def _load_safari_private_formats() -> List[Tuple[str, str]]:
             formats.append((parts[0], parts[1]))
 
     _safari_private_formats = formats
-    if not formats:
+    if not formats and NSFileManager is not None:
         logger.warning(
             "Can't tell private Safari windows apart, so no Safari title is recorded"
         )
     return formats
+
+
+def _load_inspector_prefixes() -> Tuple[str, ...]:
+    """Read how Web Inspector's window titles begin in all localizations."""
+    global _inspector_prefixes
+    if _inspector_prefixes is not None:
+        return _inspector_prefixes
+
+    prefixes = set()
+    for table in _read_tables(_INSPECTOR_RESOURCES):
+        for key in _INSPECTOR_KEYS:
+            parts = _PLACEHOLDER.split(str(table.objectForKey_(key) or ""))
+            if len(parts) > 1 and parts[0]:
+                prefixes.add(parts[0])
+
+    _inspector_prefixes = tuple(sorted(prefixes))
+    if not prefixes and NSFileManager is not None:
+        logger.warning(
+            "Can't recognise Web Inspector windows, so their titles are recorded"
+        )
+    return _inspector_prefixes
 
 
 def _safari_private(
@@ -109,6 +142,9 @@ def _apply_safari_privacy(info: Dict[str, str]) -> Dict[str, Any]:
         return {"app": info["app"], "title": "", "incognito": True}
     if is_private is None:
         # No formats or no title: can't tell, so don't record the title.
+        return {"app": info["app"], "title": ""}
+    # A separate Web Inspector window has the page address in its title
+    if info["title"].startswith(_load_inspector_prefixes()):
         return {"app": info["app"], "title": ""}
     return info
 
