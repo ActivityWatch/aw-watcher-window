@@ -251,3 +251,10 @@ func safariIsPrivate(
   if isPrivate { return true }
   return focusedTitle == nil || formats.isEmpty ? nil : false
 }
+
+// Safari scripts its front browser window even with another one, such as Settings or
+// the Web Inspector, in front of it. A profile's name can precede the window's title.
+func safariShows(windowName: String?, titles: [String?]) -> Bool {
+  guard let name = windowName, !name.isEmpty else { return false }
+  return titles.contains { $0 == name || $0?.hasSuffix(" — \(name)") == true }
+}

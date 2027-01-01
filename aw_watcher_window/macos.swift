@@ -767,11 +767,12 @@ class MainThing {
     return formats
   }()
 
-  // Asked anew on every call, as the window in front can change at any time. The main
-  // window stays the browser window while a panel or dialog has the focus.
-  func isSafariPrivate(_ application: NSRunningApplication, readTitle: String?) -> Bool? {
+  // The titles of the focused and the main window. Asked anew on every call, as the
+  // window in front can change at any time. The main window stays the browser window
+  // while a panel or dialog has the focus.
+  func safariTitles(_ application: NSRunningApplication) -> [String?] {
     let safari = AXUIElementCreateApplication(application.processIdentifier)
-    func title(of attribute: String) -> String? {
+    return [kAXFocusedWindowAttribute, kAXMainWindowAttribute].map { (attribute: String) -> String? in
       var window: AnyObject?
       AXUIElementCopyAttributeValue(safari, attribute as CFString, &window)
       guard let element = axElement(window) else { return nil }
@@ -779,10 +780,12 @@ class MainThing {
       AXUIElementCopyAttributeValue(element, kAXTitleAttribute as CFString, &title)
       return axString(title)
     }
+  }
+
+  func isSafariPrivate(_ application: NSRunningApplication, readTitle: String?) -> Bool? {
+    let titles = safariTitles(application)
     return safariIsPrivate(
-      focusedTitle: title(of: kAXFocusedWindowAttribute),
-      otherTitles: [readTitle, title(of: kAXMainWindowAttribute)],
-      formats: safariPrivateFormats)
+      focusedTitle: titles[0], otherTitles: [readTitle, titles[1]], formats: safariPrivateFormats)
   }
 
   func elementPID(_ element: AXUIElement) -> pid_t? {
@@ -1102,6 +1105,7 @@ class MainThing {
          let safariObject = SBApplication.init(processIdentifier: application.processIdentifier) as? SafariApplication,
          let windows = safariObject.windows,
          let frontWindow = windows().first,
+         safariShows(windowName: frontWindow.name, titles: safariTitles(application)),
          let activeTab = frontWindow.currentTab {
         page = (activeTab.URL, activeTab.name)
         // Safari answered for its front window, which may be another one by now
@@ -1117,8 +1121,6 @@ class MainThing {
         }
       } else {
         // Same fallback as Chrome: keep app identity, drop AX title/URL.
-        // Safari private windows still expose page titles via AX, and we
-        // can't tell whether this window is private.
         let fallback = browserHeartbeatAfterContextFailure(app: applicationName)
         log("Failed to read Safari context; emitting foreground heartbeat without title or URL")
         data = NetworkMessage(app: fallback.app, title: fallback.title, url: fallback.url)

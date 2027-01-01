@@ -69,12 +69,18 @@ function readSafariFormats() {
 // Undefined if there's no telling, like safariIsPrivate in macos_state.swift
 function safariIsPrivate(title) {
   safariFormats = safariFormats || readSafariFormats();
-  if (title === undefined || !safariFormats.length) {
+  if (title == null || !safariFormats.length) {
     return undefined;
   }
   return safariFormats.some(function (parts) {
     return title.startsWith(parts[0]) && title.endsWith(parts[1]);
   });
+}
+
+// Safari scripts its front browser window even with another one, such as Settings or
+// the Web Inspector, in front of it. Like safariShows in macos_state.swift.
+function safariShows(name, title) {
+  return !!name && !!title && (title === name || title.endsWith(" — " + name));
 }
 
 // it's not possible to get the URL from firefox
@@ -89,11 +95,15 @@ switch(appName) {
     var isPrivate = safariIsPrivate(windowTitle);
     if (isPrivate === false) {
       try {
-        url = Application(appName).documents[0].url();
-        title = Application(appName).documents[0].name();
+        var safariWindow = Application(appName).windows[0];
+        var windowName = safariWindow.name();
+        if (safariShows(windowName, axWindowTitle(oProcess))) {
+          url = safariWindow.currentTab().url();
+          title = safariWindow.currentTab().name();
+        }
       } catch (e) {
         // Discard partial browser reads before using an Accessibility title.
-        // Safari can be open with no document (devtools only).
+        // Safari can be open with no browser window (devtools only).
         url = undefined;
         title = undefined;
       }
@@ -105,11 +115,10 @@ switch(appName) {
       incognito = true;
       url = undefined;
       title = "";
-    } else if (isPrivate === undefined) {
+    } else if (isPrivate === undefined || title === undefined) {
+      // No page for this window, and its title may hold an address (Web Inspector).
       url = undefined;
       title = windowTitle === undefined ? undefined : "";
-    } else if (title === undefined) {
-      title = windowTitle;
     }
     break;
   case "Google Chrome":

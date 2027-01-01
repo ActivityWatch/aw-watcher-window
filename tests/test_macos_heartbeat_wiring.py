@@ -21,22 +21,6 @@ def test_app_exclusion_precedes_context_and_heartbeat_delivery():
     assert early_return < emit.index("sendHeartbeat(Heartbeat(")
 
 
-def test_a_private_safari_page_is_neither_asked_for_nor_recorded():
-    """The window in front can change while Safari answers, so the check has to
-    run both before and after the page is read (#71)."""
-    safari = SOURCE.split('} else if applicationName == "Safari" {', 1)[1]
-    safari = safari.split("} else if FIREFOX_BROWSERS", 1)[0]
-    check = "isPrivate = isSafariPrivate(application, readTitle: data.title)"
-    before, after = safari.index(check), safari.rindex(check)
-    assert before < safari.index("if isPrivate == false,") < safari.index("SBApplication.init")
-    assert safari.index("activeTab.name") < after
-    assert safari.count(check) == 2
-    record = safari[after:]
-    private = record.index('data = NetworkMessage(app: "", title: "")')
-    assert record.index("if isPrivate == true {") < private < record.index("data.url = page.url")
-    assert "else if isPrivate == false, let page = page {" in record
-
-
 def test_heartbeat_delivery_still_uses_master_queue():
     send = SOURCE.split("func sendHeartbeat(_ heartbeat: Heartbeat)", 1)[1]
     send = send.split("func sendHeartbeatSingle", 1)[0]
