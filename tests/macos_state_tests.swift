@@ -115,6 +115,56 @@ struct MacOSStateTests {
         == BrowserFallbackHeartbeat(app: "Safari", title: "", url: nil),
       "Safari context failure must keep app identity and drop AX title/URL"
     )
+
+    let safariResources = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: safariResources) }
+    for (language, format) in [
+      ("en", "%@, Private Browsing"),
+      ("he", "\u{200f}%@, בגלישה פרטית"),
+      ("th", "ท่องเว็บแบบส่วนตัวเรื่อง%[tt]@"),
+      ("xx", "%@"),
+      ("Base", nil),
+    ] as [(String, String?)] {
+      let folder = safariResources.appendingPathComponent("\(language).lproj")
+      try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      if let format = format {
+        try! (["%@, Private Browsing": format] as NSDictionary).write(to: folder.appendingPathComponent("Localizable.strings"))
+      }
+    }
+    let formats = safariPrivateTitleFormats(resources: safariResources.path)
+    expect(formats.count == 3, "a language without a usable format must be skipped")
+    for title in [
+      "Example, Private Browsing",
+      ", Private Browsing",
+      "\u{200f}Example, בגלישה פרטית",
+      "ท่องเว็บแบบส่วนตัวเรื่องExample",
+    ] {
+      expect(
+        safariIsPrivate(focusedTitle: title, otherTitles: [], formats: formats) == true,
+        "\(title) is the title of a private window"
+      )
+    }
+    for title in ["Example", "Private Browsing", "Example, Private Browsing - Wikipedia", ""] {
+      expect(
+        safariIsPrivate(focusedTitle: title, otherTitles: [nil, title], formats: formats) == false,
+        "\(title) is not the title of a private window"
+      )
+    }
+    for (focused, other) in [("Downloads", "Example, Private Browsing"), (nil, "Example, Private Browsing")] {
+      expect(
+        safariIsPrivate(focusedTitle: focused, otherTitles: [nil, other], formats: formats) == true,
+        "a private window behind a dialog, or beside an unread one, must count"
+      )
+    }
+    expect(
+      safariIsPrivate(focusedTitle: nil, otherTitles: ["Example"], formats: formats) == nil,
+      "without the focused window's title there's no telling"
+    )
+    let noFormats = safariPrivateTitleFormats(resources: safariResources.path + "/missing")
+    expect(
+      safariIsPrivate(focusedTitle: "Example", otherTitles: [], formats: noFormats) == nil,
+      "without Safari's formats there's no telling"
+    )
     expect(
       heartbeatIsThrottled(secondsSinceLast: 0.2, dataUnchanged: true),
       "an unchanged heartbeat within 0.5s (window resize burst) must be throttled"

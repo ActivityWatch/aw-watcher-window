@@ -758,6 +758,33 @@ class MainThing {
     return topic
   }
 
+  lazy var safariPrivateFormats: [PrivateTitleFormat] = {
+    let formats = safariPrivateTitleFormats(
+      resources: "/System/Library/PrivateFrameworks/Safari.framework/Resources")
+    if formats.isEmpty {
+      error("Can't tell private Safari windows apart, so no Safari title or URL is recorded")
+    }
+    return formats
+  }()
+
+  // Asked anew on every call, as the window in front can change at any time. The main
+  // window stays the browser window while a panel or dialog has the focus.
+  func isSafariPrivate(_ application: NSRunningApplication, readTitle: String?) -> Bool? {
+    let safari = AXUIElementCreateApplication(application.processIdentifier)
+    func title(of attribute: String) -> String? {
+      var window: AnyObject?
+      AXUIElementCopyAttributeValue(safari, attribute as CFString, &window)
+      guard let element = axElement(window) else { return nil }
+      var title: AnyObject?
+      AXUIElementCopyAttributeValue(element, kAXTitleAttribute as CFString, &title)
+      return axString(title)
+    }
+    return safariIsPrivate(
+      focusedTitle: title(of: kAXFocusedWindowAttribute),
+      otherTitles: [readTitle, title(of: kAXMainWindowAttribute)],
+      formats: safariPrivateFormats)
+  }
+
   func elementPID(_ element: AXUIElement) -> pid_t? {
     var pid: pid_t = 0
     return AXUIElementGetPid(element, &pid) == .success ? pid : nil
@@ -1067,19 +1094,31 @@ class MainThing {
         log("Safari is no longer running, skipping scripting request")
         return
       }
-      if let safariObject = SBApplication.init(processIdentifier: application.processIdentifier) as? SafariApplication,
+      // Only the accessibility title tells a private window, so it is checked first:
+      // a private page is not even asked for.
+      var isPrivate = isSafariPrivate(application, readTitle: data.title)
+      var page: (url: String?, title: String?)?
+      if isPrivate == false,
+         let safariObject = SBApplication.init(processIdentifier: application.processIdentifier) as? SafariApplication,
          let windows = safariObject.windows,
          let frontWindow = windows().first,
          let activeTab = frontWindow.currentTab {
-        // Safari doesn't allow incognito mode to be inspected, so we do not know if we should hide the url
-        data.url = activeTab.URL
-        if let tabTitle = activeTab.name, tabTitle != "", data.title != tabTitle {
+        page = (activeTab.URL, activeTab.name)
+        // Safari answered for its front window, which may be another one by now
+        isPrivate = isSafariPrivate(application, readTitle: data.title)
+      }
+      if isPrivate == true {
+        // Stored like Chrome incognito
+        data = NetworkMessage(app: "", title: "")
+      } else if isPrivate == false, let page = page {
+        data.url = page.url
+        if let tabTitle = page.title, tabTitle != "", data.title != tabTitle {
           data.title = tabTitle
         }
       } else {
         // Same fallback as Chrome: keep app identity, drop AX title/URL.
-        // Safari private windows still expose page titles via AX, and SB
-        // cannot tell us whether this window is private.
+        // Safari private windows still expose page titles via AX, and we
+        // can't tell whether this window is private.
         let fallback = browserHeartbeatAfterContextFailure(app: applicationName)
         log("Failed to read Safari context; emitting foreground heartbeat without title or URL")
         data = NetworkMessage(app: fallback.app, title: fallback.title, url: fallback.url)
