@@ -444,7 +444,7 @@ func createBucket() async throws {
   let payload = try! encoder.encode(
     Bucket(client: clientName, type: "currentwindow", hostname: clientHostname))
 
-  let url = URL(string: "\(baseurl)/api/0/buckets/\(bucketName)")!
+  let url = bucketURL(server: baseurl, bucket: bucketName)!
   let (_, response) = try await URLSession.shared.upload(for: jsonPostRequest(url), from: payload)
   let status = (response as! HTTPURLResponse).statusCode
   // 304: the bucket already exists
@@ -637,7 +637,8 @@ func sendHeartbeat(_ heartbeat: Heartbeat) {
 }
 
 func sendHeartbeatSingle(_ heartbeat: Heartbeat, pulsetime: Double) async throws {
-  let url = URL(string: "\(baseurl)/api/0/buckets/\(bucketName)/heartbeat?pulsetime=\(pulsetime)")!
+  let url = bucketURL(
+    server: baseurl, bucket: bucketName, suffix: "/heartbeat?pulsetime=\(pulsetime)")!
 
   let payload = try! encoder.encode(heartbeat)
   let (_, response) = try await URLSession.shared.upload(for: jsonPostRequest(url), from: payload)

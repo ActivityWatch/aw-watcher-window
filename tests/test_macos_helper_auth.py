@@ -12,7 +12,8 @@ import pytest
 
 
 SWIFTC = shutil.which("swiftc")
-SOURCE = (Path(__file__).parents[1] / "aw_watcher_window" / "macos.swift").read_text()
+PACKAGE = Path(__file__).parents[1] / "aw_watcher_window"
+SOURCE = (PACKAGE / "macos.swift").read_text()
 
 
 # Linux runners have swiftc too, but not URLSession in Foundation
@@ -47,7 +48,10 @@ struct RequestTests {
 """
     )
     executable = tmp_path / "request-tests"
-    subprocess.run([SWIFTC, "-parse-as-library", str(program), "-o", str(executable)], check=True)
+    subprocess.run(
+        [SWIFTC, "-parse-as-library", str(PACKAGE / "macos_state.swift"), str(program), "-o", str(executable)],
+        check=True,
+    )
 
     received = []
 
