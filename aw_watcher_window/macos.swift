@@ -428,16 +428,24 @@ func start() {
   main.pollingTimer = Timer.scheduledTimer(timeInterval: 10.0, target: main, selector: #selector(main.pollActiveWindow), userInfo: nil, repeats: true)
 }
 
+func jsonPostRequest(_ url: URL) -> URLRequest {
+  var urlRequest = URLRequest(url: url)
+  urlRequest.httpMethod = "POST"
+  urlRequest.addValue("application/json", forHTTPHeaderField: "Content-Type")
+  // Set by the launcher. Not an argument, because `ps` shows those.
+  if let authorization = ProcessInfo.processInfo.environment["AW_AUTHORIZATION"] {
+    urlRequest.addValue(authorization, forHTTPHeaderField: "Authorization")
+  }
+  return urlRequest
+}
+
 // TODO might be better to have the python wrapper create this before launching the swift application
 func createBucket() async throws {
   let payload = try! encoder.encode(
     Bucket(client: clientName, type: "currentwindow", hostname: clientHostname))
 
   let url = bucketURL(server: baseurl, bucket: bucketName)!
-  var urlRequest = URLRequest(url: url)
-  urlRequest.httpMethod = "POST"
-  urlRequest.addValue("application/json", forHTTPHeaderField: "Content-Type")
-  let (_, response) = try await URLSession.shared.upload(for: urlRequest, from: payload)
+  let (_, response) = try await URLSession.shared.upload(for: jsonPostRequest(url), from: payload)
   let status = (response as! HTTPURLResponse).statusCode
   // 304: the bucket already exists
   guard (200...299).contains(status) || status == 304 else {
@@ -632,12 +640,8 @@ func sendHeartbeatSingle(_ heartbeat: Heartbeat, pulsetime: Double) async throws
   let url = bucketURL(
     server: baseurl, bucket: bucketName, suffix: "/heartbeat?pulsetime=\(pulsetime)")!
 
-  var urlRequest = URLRequest(url: url)
-  urlRequest.httpMethod = "POST"
-  urlRequest.addValue("application/json", forHTTPHeaderField: "Content-Type")
-
   let payload = try! encoder.encode(heartbeat)
-  let (_, response) = try await URLSession.shared.upload(for: urlRequest, from: payload)
+  let (_, response) = try await URLSession.shared.upload(for: jsonPostRequest(url), from: payload)
 
   guard (200...299).contains((response as! HTTPURLResponse).statusCode) else {
     throw HeartbeatError.error(msg: "Failed to send heartbeat: \(response)")

@@ -17,7 +17,7 @@ from .exceptions import FatalError
 from .lib import get_current_window
 from .privacy_filter import apply_privacy_filters, compile_privacy_rules
 from .research_filter import transform as research_transform
-from .macos_cli import build_swift_command
+from .macos_cli import build_swift_command, build_swift_environment
 from .macos_permissions import background_ensure_permissions
 from .unicode_forms import found_in
 
@@ -277,7 +277,8 @@ def main():
                         exclude_apps=args.exclude_apps,
                         research_category_map=research_category_map,
                         research_app_category_map=research_app_category_map,
-                    )
+                    ),
+                    env=build_swift_environment(client),
                 )
                 # terminate swift process when this process dies
                 signal.signal(signal.SIGTERM, lambda *_: kill_process(p.pid))
