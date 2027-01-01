@@ -433,7 +433,7 @@ func createBucket() async throws {
   let payload = try! encoder.encode(
     Bucket(client: clientName, type: "currentwindow", hostname: clientHostname))
 
-  let url = URL(string: "\(baseurl)/api/0/buckets/\(bucketName)")!
+  let url = bucketURL(server: baseurl, bucket: bucketName)!
   var urlRequest = URLRequest(url: url)
   urlRequest.httpMethod = "POST"
   urlRequest.addValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -629,7 +629,8 @@ func sendHeartbeat(_ heartbeat: Heartbeat) {
 }
 
 func sendHeartbeatSingle(_ heartbeat: Heartbeat, pulsetime: Double) async throws {
-  let url = URL(string: "\(baseurl)/api/0/buckets/\(bucketName)/heartbeat?pulsetime=\(pulsetime)")!
+  let url = bucketURL(
+    server: baseurl, bucket: bucketName, suffix: "/heartbeat?pulsetime=\(pulsetime)")!
 
   var urlRequest = URLRequest(url: url)
   urlRequest.httpMethod = "POST"
