@@ -160,6 +160,20 @@ func mergePulsetime(secondsSinceLastSent: TimeInterval?) -> TimeInterval? {
   return seconds > maxMergeGap ? nil : seconds + 1
 }
 
+/// The address of a bucket, or nil if the server's own address is broken.
+///
+/// The bucket's name ends in the computer's name, which may be "Anna's Mac #2". Before
+/// macOS 14, URL(string:) answers nil for a space; later ones escape it, but still cut the
+/// name off at a "#" or "?".
+func bucketURL(server: String, bucket: String, suffix: String = "") -> URL? {
+  let plain = CharacterSet(
+    charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+  guard let name = bucket.addingPercentEncoding(withAllowedCharacters: plain) else {
+    return nil
+  }
+  return URL(string: "\(server)/api/0/buckets/\(name)\(suffix)")
+}
+
 /// The composed text with only ordinary spaces and without invisible characters: how somebody
 /// would type it. Many web pages have U+00A0 for a space, and Edge puts U+200B into its own name.
 /// The same characters as in unicode_forms.py. The joiners U+200C and U+200D are not among

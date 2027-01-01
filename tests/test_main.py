@@ -44,7 +44,7 @@ def test_research_mode_passes_map_to_macos_swift_strategy(monkeypatch):
     monkeypatch.setattr(
         main_module.subprocess,
         "Popen",
-        lambda command: commands.append(command) or FakeProcess(),
+        lambda command, env: commands.append(command) or FakeProcess(),
     )
     monkeypatch.setattr(
         main_module,
@@ -508,7 +508,7 @@ def test_swift_refuses_to_start_when_privacy_filter_configured(monkeypatch):
     monkeypatch.setattr(
         main_module.subprocess,
         "Popen",
-        lambda command: commands.append(command) or FakeProcess(),
+        lambda command, env: commands.append(command) or FakeProcess(),
     )
     monkeypatch.setattr(
         main_module,
@@ -578,7 +578,7 @@ def test_swift_refuses_to_start_when_configured_rules_are_all_invalid(monkeypatc
     monkeypatch.setattr(
         main_module.subprocess,
         "Popen",
-        lambda command: commands.append(command) or FakeProcess(),
+        lambda command, env: commands.append(command) or FakeProcess(),
     )
     monkeypatch.setattr(
         main_module,
@@ -667,7 +667,7 @@ def test_swift_strategy_propagates_helper_crash(monkeypatch):
     monkeypatch.setattr(main_module, "setup_logging", lambda **kwargs: None)
     monkeypatch.setattr(main_module, "ActivityWatchClient", FakeClient)
     monkeypatch.setattr(main_module.signal, "signal", lambda *args, **kwargs: None)
-    monkeypatch.setattr(main_module.subprocess, "Popen", lambda command: FakeProcess())
+    monkeypatch.setattr(main_module.subprocess, "Popen", lambda command, env: FakeProcess())
     monkeypatch.setattr(
         main_module,
         "parse_args",
@@ -891,3 +891,78 @@ def test_heartbeat_loop_long_poll_time_no_negative_sleep(monkeypatch):
     assert extra_sleeps == [], (
         f"Unexpected extra backoff for poll_time=120: {sleep_calls}"
     )
+
+
+@pytest.mark.parametrize(
+    "auth,expected",
+    [
+        ({"server_api_key": "secret"}, "Bearer secret"),
+        ({"server_api_key": None, "_basic_auth": "Basic c2VjcmV0"}, "Basic c2VjcmV0"),
+        # aw-client without a key, and releases that know neither setting
+        ({"server_api_key": None, "_basic_auth": None}, None),
+        ({}, None),
+    ],
+)
+def test_swift_helper_gets_the_authorization_header_in_its_environment(
+    monkeypatch, auth, expected
+):
+    launches = []
+
+    class FakeProcess:
+        pid = 123
+
+        def wait(self):
+            return 0
+
+    class FakeClient:
+        client_name = "aw-watcher-window"
+        client_hostname = "host.localdomain"
+        server_address = "http://localhost:5600"
+
+        def __init__(self, *args, **kwargs):
+            vars(self).update(auth)
+
+        def create_bucket(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+    monkeypatch.setenv("AW_AUTHORIZATION", "left over")
+    monkeypatch.setattr(main_module.sys, "platform", "darwin")
+    monkeypatch.setattr(main_module, "background_ensure_permissions", lambda: None)
+    monkeypatch.setattr(main_module, "setup_logging", lambda **kwargs: None)
+    monkeypatch.setattr(main_module, "ActivityWatchClient", FakeClient)
+    monkeypatch.setattr(main_module.signal, "signal", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        main_module.subprocess,
+        "Popen",
+        lambda command, env: launches.append((command, env)) or FakeProcess(),
+    )
+    monkeypatch.setattr(
+        main_module,
+        "parse_args",
+        lambda: SimpleNamespace(
+            testing=True,
+            verbose=False,
+            host=None,
+            port=None,
+            strategy="swift",
+            exclude_title=False,
+            exclude_titles=[],
+            exclude_apps=[],
+            research_enabled=False,
+            research_category_map={},
+            research_app_category_map={},
+        ),
+    )
+
+    main_module.main()
+
+    command, env = launches[0]
+    assert env.get("AW_AUTHORIZATION") == expected
+    # `ps` shows arguments to other users
+    assert not any("secret" in arg or "c2VjcmV0" in arg for arg in command)

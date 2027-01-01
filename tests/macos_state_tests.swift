@@ -274,6 +274,20 @@ struct MacOSStateTests {
     expect(!hasChromeScripting(appURL: app), "an app whose definition is missing must not match")
     try! Data(browser.utf8).write(to: resources.appendingPathComponent("browser.sdef"))
     expect(hasChromeScripting(appURL: app), "the definition an update brought must be seen")
+
+    for (computer, escaped) in [
+      ("Annas-Mac.local", "Annas-Mac.local"), ("Test Mac", "Test%20Mac"), ("Mac #2", "Mac%20%232"),
+      ("Anna\u{2019}s Mac", "Anna%E2%80%99s%20Mac"), ("What? Mac", "What%3F%20Mac"), ("50%25", "50%2525"),
+    ] {
+      let url = bucketURL(
+        server: "http://localhost:5600", bucket: "aw-watcher-window_\(computer)",
+        suffix: "/heartbeat?pulsetime=1.5")
+      expect(
+        url?.absoluteString
+          == "http://localhost:5600/api/0/buckets/aw-watcher-window_\(escaped)/heartbeat?pulsetime=1.5",
+        "a computer called \(computer) must get its own bucket, not \(url?.absoluteString ?? "a crash")"
+      )
+    }
     print("macOS foreground state tests passed")
   }
 }
