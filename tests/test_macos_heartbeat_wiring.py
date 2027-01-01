@@ -154,3 +154,22 @@ def test_a_starting_app_is_recorded_from_when_it_came_to_the_front():
     assert "emitHeartbeat(application: application, window: window, cameToFront: cameToFront)" in SOURCE
     assert "let nowTime = cameToFront ?? Date.now" in _emit_heartbeat_source()
     assert "Heartbeat(timestamp: nowTime, data: data)" in _emit_heartbeat_source()
+
+
+def test_only_a_known_normal_mode_records_a_chrome_page():
+    """Browsers are detected, not listed, so a private window may have a mode
+    the watcher has never seen. Without a mode, the title must go as well."""
+    chrome = _emit_heartbeat_source().split("if isChromeScriptable(application) {", 1)[1]
+    chrome = chrome.split('} else if applicationName == "Safari"', 1)[0]
+    lookup, failure = chrome.split("} else {\n        // ScriptingBridge", 1)
+    assert "let mode = frontWindow.mode, !mode.isEmpty" in lookup
+    private = lookup.index('if mode != "normal" {')
+    assert private < lookup.index('NetworkMessage(app: "", title: "")') < lookup.index("activeTab.URL")
+    assert "browserHeartbeatAfterContextFailure(app: applicationName)" in failure
+
+
+def test_chrome_detection_runs_after_app_exclusion():
+    # a detected browser is sent Apple Events, which ask the user for permission
+    emit = _emit_heartbeat_source()
+    early_return = emit.index("return", emit.index("heartbeatSender.dropForExclusion()"))
+    assert early_return < emit.index("isChromeScriptable(application)")

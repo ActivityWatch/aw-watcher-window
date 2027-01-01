@@ -659,13 +659,16 @@ class MainThing {
     return foregroundApplication?.processIdentifier
   }
 
-  // list of chrome equivalent browsers
-  let CHROME_BROWSERS = [
-    "Google Chrome",
-    "Google Chrome Canary",
-    "Chromium",
-    "Brave Browser",
-  ]
+  // Remembered per launch, not per bundle identifier: an update can change the
+  // answer. Reading the definition of a large app like Word takes over 50 ms.
+  var chromeScriptingByApp: [NSRunningApplication: Bool] = [:]
+
+  func isChromeScriptable(_ application: NSRunningApplication) -> Bool {
+    if let known = chromeScriptingByApp[application] { return known }
+    let scriptable = application.bundleURL.map(hasChromeScripting(appURL:)) ?? false
+    chromeScriptingByApp[application] = scriptable
+    return scriptable
+  }
 
   // Gecko-based browsers have no scripting interface for tabs, but expose the
   // current page URL on their accessibility tree's AXWebArea node
@@ -1032,7 +1035,7 @@ class MainThing {
     // exclusion rules can still be matched against the original.
     var originalTitle: String? = nil
 
-    if CHROME_BROWSERS.contains(applicationName) {
+    if isChromeScriptable(application) {
       debug("Chrome browser detected, extracting URL and title")
       // Address the running process by PID and bail if it already quit: a
       // bundle-identifier target makes ScriptingBridge relaunch a browser that just quit.
@@ -1043,8 +1046,10 @@ class MainThing {
       if let chromeObject = SBApplication.init(processIdentifier: application.processIdentifier) as? ChromeProtocol,
          let windows = chromeObject.windows,
          let frontWindow = windows().first,
+         let mode = frontWindow.mode, !mode.isEmpty,
          let activeTab = frontWindow.activeTab {
-        if frontWindow.mode == "incognito" {
+        // Any browser can end up here, so a mode we don't know counts as private.
+        if mode != "normal" {
           data = NetworkMessage(app: "", title: "")
         } else {
           data.url = activeTab.URL
