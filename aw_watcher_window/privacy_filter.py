@@ -104,7 +104,7 @@ def compile_privacy_rules(raw_rules: list) -> list:
             continue
 
         action = raw.get("action", "redact")
-        if action not in _VALID_ACTIONS:
+        if not isinstance(action, str) or action not in _VALID_ACTIONS:
             logger.error(
                 "privacy_filter: unknown action %r (expected one of %s) — rule skipped",
                 action,
