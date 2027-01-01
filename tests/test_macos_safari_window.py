@@ -164,3 +164,61 @@ def test_jxa_reads_the_private_title_formats_of_safari(tmp_path):
         check=True,
     )
     assert int(result.stdout) >= 30
+
+from aw_watcher_window import macos_applescript
+
+
+def _formats():
+    # Like Safari's real Localizable.strings: %@ is the page title.
+    return [("", ", Private Browsing"), ("ส่วนตัว", "")]
+
+
+def test_applescript_private_safari_title_is_hidden(monkeypatch):
+    monkeypatch.setattr(macos_applescript, "_safari_private_formats", _formats())
+    assert macos_applescript._apply_safari_privacy(
+        {"app": "Safari", "title": "Secret, Private Browsing"}
+    ) == {"app": "Safari", "title": "", "incognito": True}
+
+
+def test_applescript_private_safari_title_other_language(monkeypatch):
+    # Thai format puts the marker before the title.
+    monkeypatch.setattr(macos_applescript, "_safari_private_formats", _formats())
+    assert macos_applescript._apply_safari_privacy(
+        {"app": "Safari", "title": "ส่วนตัวSecret"}
+    ) == {"app": "Safari", "title": "", "incognito": True}
+
+
+def test_applescript_normal_safari_title_is_unchanged(monkeypatch):
+    monkeypatch.setattr(macos_applescript, "_safari_private_formats", _formats())
+    info = {"app": "Safari", "title": "Example"}
+    assert macos_applescript._apply_safari_privacy(info) == info
+
+
+def test_applescript_page_mentioning_private_browsing_is_unchanged(monkeypatch):
+    monkeypatch.setattr(macos_applescript, "_safari_private_formats", _formats())
+    info = {"app": "Safari", "title": "How to use Private Browsing in Safari"}
+    assert macos_applescript._apply_safari_privacy(info) == info
+
+
+def test_applescript_unreadable_formats_hide_safari_title(monkeypatch):
+    monkeypatch.setattr(macos_applescript, "_safari_private_formats", [])
+    assert macos_applescript._apply_safari_privacy(
+        {"app": "Safari", "title": "Example"}
+    ) == {"app": "Safari", "title": ""}
+
+
+def test_applescript_other_app_with_same_title_is_unchanged(monkeypatch):
+    monkeypatch.setattr(macos_applescript, "_safari_private_formats", _formats())
+    info = {"app": "NotSafari", "title": "Secret, Private Browsing"}
+    assert macos_applescript._apply_safari_privacy(info) == info
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="needs macOS")
+def test_applescript_reads_the_private_title_formats_of_safari(monkeypatch):
+    monkeypatch.setattr(macos_applescript, "_safari_private_formats", None)
+    formats = macos_applescript._load_safari_private_formats()
+    assert len(formats) >= 30
+    assert any(
+        prefix == "" and suffix == ", Private Browsing"
+        for prefix, suffix in formats
+    )
