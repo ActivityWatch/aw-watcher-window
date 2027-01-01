@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import threading
 
 import pytest
@@ -14,12 +15,15 @@ SWIFTC = shutil.which("swiftc")
 SOURCE = (Path(__file__).parents[1] / "aw_watcher_window" / "macos.swift").read_text()
 
 
-@pytest.mark.skipif(SWIFTC is None, reason="Swift compiler is only available on macOS CI")
+# Linux runners have swiftc too, but not URLSession in Foundation
+@pytest.mark.skipif(
+    sys.platform != "darwin" or SWIFTC is None, reason="needs macOS and its Swift compiler"
+)
 def test_requests_send_the_authorization_header(tmp_path):
-    models = SOURCE.split("struct NetworkMessage:", 1)[1].split("// there's no builtin logging", 1)[0]
+    models = SOURCE.split("struct NetworkMessage:", 1)[1].split("let dateFormatter", 1)[0]
     encoder = SOURCE.split("let formatter:", 1)[1].split("func compileExcludePattern", 1)[0]
     # everything between start() and the sender: createBucket and what it uses
-    create = SOURCE.split("func start()", 1)[1].split("\n}\n", 1)[1].split("/// Delivers heartbeats", 1)[0]
+    create = SOURCE.split("func start()", 1)[1].split("\n}\n", 1)[1].split("final class HeartbeatSender", 1)[0]
     send = SOURCE.split("func sendHeartbeatSingle(", 1)[1].split("class MainThing", 1)[0]
     program = tmp_path / "requests.swift"
     program.write_text(
