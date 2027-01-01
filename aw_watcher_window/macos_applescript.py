@@ -36,8 +36,11 @@ return frontAppName & "
 script = None
 
 _SAFARI_RESOURCES = "/System/Library/PrivateFrameworks/Safari.framework/Resources/"
+# The inspector of a local page has its title in WebCore, that of a remote one in
+# WebInspector. Some translations differ, e.g. in the dash.
 _INSPECTOR_RESOURCES = (
-    "/System/Library/PrivateFrameworks/WebInspector.framework/Resources/"
+    "/System/Library/Frameworks/WebKit.framework/Frameworks/WebCore.framework/Resources/",
+    "/System/Library/PrivateFrameworks/WebInspector.framework/Resources/",
 )
 _INSPECTOR_KEYS = (
     "Web Inspector — %@",
@@ -104,11 +107,12 @@ def _load_inspector_prefixes() -> Tuple[str, ...]:
         return _inspector_prefixes
 
     prefixes = set()
-    for table in _read_tables(_INSPECTOR_RESOURCES):
-        for key in _INSPECTOR_KEYS:
-            parts = _PLACEHOLDER.split(str(table.objectForKey_(key) or ""))
-            if len(parts) > 1 and parts[0]:
-                prefixes.add(parts[0])
+    for resources in _INSPECTOR_RESOURCES:
+        for table in _read_tables(resources):
+            for key in _INSPECTOR_KEYS:
+                parts = _PLACEHOLDER.split(str(table.objectForKey_(key) or ""))
+                if len(parts) > 1 and parts[0]:
+                    prefixes.add(parts[0])
 
     _inspector_prefixes = tuple(sorted(prefixes))
     if not prefixes and NSFileManager is not None:

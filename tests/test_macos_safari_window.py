@@ -249,7 +249,7 @@ def test_applescript_unreadable_inspector_formats_keep_other_titles(
     get_info, monkeypatch
 ):
     monkeypatch.setattr(macos_applescript, "_inspector_prefixes", None)
-    monkeypatch.setattr(macos_applescript, "_INSPECTOR_RESOURCES", "/nonexistent/")
+    monkeypatch.setattr(macos_applescript, "_INSPECTOR_RESOURCES", ("/nonexistent/",))
     assert get_info("Safari", "Example") == {"app": "Safari", "title": "Example"}
 
 
@@ -271,3 +271,6 @@ def test_applescript_reads_the_title_formats_of_web_inspector(monkeypatch):
     assert len(prefixes) >= 30
     assert "Web Inspector — " in prefixes
     assert "Inspector web: " in prefixes
+    # Slovak: a local page's inspector and a remote one's
+    assert "Webový inšpektor — " in prefixes
+    assert "Webový inšpektor – " in prefixes
