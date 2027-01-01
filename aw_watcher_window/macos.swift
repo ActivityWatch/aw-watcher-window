@@ -666,6 +666,7 @@ class MainThing {
   func isChromeScriptable(_ application: NSRunningApplication) -> Bool {
     if let known = chromeScriptingByApp[application] { return known }
     let scriptable = application.bundleURL.map(hasChromeScripting(appURL:)) ?? false
+    chromeScriptingByApp = chromeScriptingByApp.filter { !$0.key.isTerminated }
     chromeScriptingByApp[application] = scriptable
     return scriptable
   }
