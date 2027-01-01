@@ -11,7 +11,7 @@ aw-watcher-window = "aw_watcher_window:main"
 [tool.poetry.dependencies]
 python = "^3.8"
 aw-client = "^0.5.14"
-pywin32 = {version = "306", platform = "win32"}
+pywin32 = {version = "311", platform = "win32"}
 wmi = {version = "*", platform = "win32"}
 pyobjc-framework-ApplicationServices = { version = "*", platform="darwin"}
 pyobjc-framework-CoreText = {version = "*", platform="darwin"}
