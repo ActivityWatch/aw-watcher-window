@@ -88,7 +88,7 @@ Rule fields:
 
 Rules are applied in order. A `"drop"` rule exits immediately — subsequent rules are not evaluated for that event.
 
-The first rule does not match Chrome, Chromium or Brave incognito windows under `--strategy jxa`. There the watcher sends those windows with an empty title and no URL, keeping the app name and `incognito = true`. A rule cannot drop them by the `incognito` field, because rules only match text. Nor does the first rule cover Safari private windows under `jxa`: the watcher cannot detect them and sends their page title and URL.
+The first rule does not match Chrome, Chromium or Brave incognito windows under `--strategy jxa`. There the watcher sends those windows with an empty title and no URL, keeping the app name and `incognito = true`. A rule cannot drop them by the `incognito` field, because rules only match text. Safari private windows are sent the same way.
 
 > **macOS note**: The default `swift` strategy sends heartbeats from a separate binary and cannot apply these rules. If `privacy_filter` is configured, the watcher **refuses to start** under `--strategy swift` so titles are not leaked. Use `--strategy jxa` or `--strategy applescript` on macOS.
 

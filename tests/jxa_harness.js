@@ -19,9 +19,31 @@ function windowWithTitle(title, isMain = false) {
   };
 }
 
-function capture(appName, app = {}, windows = () => []) {
+// The two Foundation calls that read Safari's localized strings
+function foundation(languages) {
+  const ObjC = { import: () => {}, deepUnwrap: (x) => x, unwrap: (x) => x };
+  const $ = {
+    NSFileManager: { defaultManager: {
+      contentsOfDirectoryAtPathError: () => Object.keys(languages),
+    } },
+    NSDictionary: { dictionaryWithContentsOfFile: (path) => {
+      const format = languages[path.split("/").at(-2)];
+      return { isNil: () => format === null, objectForKey: () => format };
+    } },
+  };
+  return { ObjC, $ };
+}
+
+const safariLanguages = {
+  "en.lproj": "%@, Private Browsing",
+  "th.lproj": "ส่วนตัว%[tt]@",
+  "Base.lproj": null,
+};
+
+function capture(appName, app = {}, windows = () => [], languages = safariLanguages) {
   const proc = { displayedName: () => appName, windows };
   const result = vm.runInNewContext(source, {
+    ...foundation(languages),
     Application: (name) => name === "System Events"
       ? { processes: { whose: () => [proc] } }
       : app,
@@ -35,9 +57,24 @@ function check(name, actual, expected) {
   cases++;
 }
 
-check("Safari document", capture("Safari", {
-  documents: [{ url: () => "https://example.com", name: () => "Example" }],
-}), { app: "Safari", title: "Example", url: "https://example.com" });
+const page = { documents: [{ url: () => "https://example.com", name: () => "Example" }] };
+const main = (title) => () => [windowWithTitle(title, true)];
+check("Safari document", capture("Safari", page, main("Example")),
+  { app: "Safari", title: "Example", url: "https://example.com" });
+
+const unread = { get documents() { throw new Error("private page was asked for"); } };
+for (const title of ["Secret, Private Browsing", "ส่วนตัวSecret"]) {
+  check(`Safari private window: ${title}`, capture("Safari", unread, main(title)),
+    { app: "Safari", title: "", incognito: true });
+}
+
+const titles = ["Example", "Secret, Private Browsing"];
+check("Safari window changes while the page is read", capture("Safari", page,
+  () => [windowWithTitle(titles.shift(), true)]),
+{ app: "Safari", title: "", incognito: true });
+
+check("Safari without localized formats", capture("Safari", page, main("Example"), {}),
+  { app: "Safari", title: "" });
 
 check("Safari no document", capture("Safari", { documents: [] },
   () => [windowWithTitle("DevTools", true)]),

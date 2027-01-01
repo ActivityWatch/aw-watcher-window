@@ -49,21 +49,67 @@ function axWindowTitle(proc) {
   }
 }
 
+// Safari names a private window only in its accessibility title, around the page's
+// title and in its own language. Kept between runs: this script's globals are.
+var safariFormats;
+
+function readSafariFormats() {
+  ObjC.import("Foundation");
+  var resources = "/System/Library/PrivateFrameworks/Safari.framework/Resources/";
+  var files = $.NSFileManager.defaultManager.contentsOfDirectoryAtPathError(resources, null);
+  return (ObjC.deepUnwrap(files) || []).map(function (folder) {
+    var table = $.NSDictionary.dictionaryWithContentsOfFile(resources + folder + "/Localizable.strings");
+    var format = table.isNil() ? undefined : ObjC.unwrap(table.objectForKey("%@, Private Browsing"));
+    // Thai has "%[tt]@" for "%@"
+    var parts = (format || "").split(/%(?:\[[a-z]+\])?@/);
+    return parts.length === 2 && parts.join("") ? parts : undefined;
+  }).filter(Boolean);
+}
+
+// Undefined if there's no telling, like safariIsPrivate in macos_state.swift
+function safariIsPrivate(title) {
+  safariFormats = safariFormats || readSafariFormats();
+  if (title === undefined || !safariFormats.length) {
+    return undefined;
+  }
+  return safariFormats.some(function (parts) {
+    return title.startsWith(parts[0]) && title.endsWith(parts[1]);
+  });
+}
+
 // it's not possible to get the URL from firefox
 // https://stackoverflow.com/questions/17846948/does-firefox-offer-applescript-support-to-get-url-of-windows
 
 switch(appName) {
   case "Safari":
-    // incognito is not available via safari applescript
-    try {
-      url = Application(appName).documents[0].url();
-      title = Application(appName).documents[0].name();
-    } catch (e) {
-      // Discard partial browser reads before using an Accessibility title.
+    // incognito is not available via safari applescript, only the window's title
+    // tells. It is checked before the page is asked for, and again afterwards, as
+    // another window can be in front by then.
+    var windowTitle = axWindowTitle(oProcess);
+    var isPrivate = safariIsPrivate(windowTitle);
+    if (isPrivate === false) {
+      try {
+        url = Application(appName).documents[0].url();
+        title = Application(appName).documents[0].name();
+      } catch (e) {
+        // Discard partial browser reads before using an Accessibility title.
+        // Safari can be open with no document (devtools only).
+        url = undefined;
+        title = undefined;
+      }
+      windowTitle = axWindowTitle(oProcess);
+      isPrivate = safariIsPrivate(windowTitle);
+    }
+    if (isPrivate) {
+      // Like Chrome incognito: neither the URL nor the title.
+      incognito = true;
       url = undefined;
-      incognito = undefined;
-      // Safari can be open with no document (no window, or devtools only).
-      title = axWindowTitle(oProcess);
+      title = "";
+    } else if (isPrivate === undefined) {
+      url = undefined;
+      title = windowTitle === undefined ? undefined : "";
+    } else if (title === undefined) {
+      title = windowTitle;
     }
     break;
   case "Google Chrome":
