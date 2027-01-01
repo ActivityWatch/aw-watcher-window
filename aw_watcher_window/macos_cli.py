@@ -1,3 +1,25 @@
+import os
+
+
+def build_swift_environment(client):
+    """
+    Return the environment for the Swift helper, which sends its own requests.
+
+    AW_AUTHORIZATION is the Authorization header that aw-client sends to this
+    server, if any. aw-client has no public accessor for it, and releases up to
+    0.5.15 have neither attribute.
+    """
+    env = dict(os.environ)
+    env.pop("AW_AUTHORIZATION", None)
+    api_key = getattr(client, "server_api_key", None)
+    authorization = (
+        f"Bearer {api_key}" if api_key else getattr(client, "_basic_auth", None)
+    )
+    if authorization:
+        env["AW_AUTHORIZATION"] = authorization
+    return env
+
+
 def build_swift_command(
     binpath,
     server_address,
