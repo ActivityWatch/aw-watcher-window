@@ -267,6 +267,10 @@ struct TitleChurnLimiter {
     if seen[app] != title {
       if seen[app] != nil {
         times.append(now)
+        // Only the newest maxChanges + 1 matter for "more than maxChanges in the window".
+        if times.count > maxChanges + 1 {
+          times.removeFirst(times.count - (maxChanges + 1))
+        }
       }
       seen[app] = title
     }

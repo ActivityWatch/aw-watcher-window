@@ -71,7 +71,9 @@ class TitleChurnLimiter:
             or self._last.get("url") != window.get("url")
             or not self._last_plain
         )
-        changes = self._changes.setdefault(app, deque())
+        # Only the newest max_changes + 1 matter for "more than max_changes in the
+        # window", so the history and the pruning below have an upper limit.
+        changes = self._changes.setdefault(app, deque(maxlen=self.max_changes + 1))
         if self._seen.get(app) != title:
             if app in self._seen:
                 changes.append(now)

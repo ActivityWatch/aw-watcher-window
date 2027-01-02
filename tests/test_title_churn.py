@@ -97,7 +97,20 @@ def test_held_title_keeps_the_time_on_the_last_recorded_title():
         limiter.filter({"app": "Cemu", "title": f"fps {i}"}, True, i * 0.1)
         for i in range(400)
     ]
-    assert all(o["app"] == "Cemu" and o["title"].startswith("fps") for o in outs)
+    # The 30 changes are let through, then churn starts (one poll per 0.1 s).
+    recorded_at = max(i for i, o in enumerate(outs) if o["title"] == f"fps {i}")
+    assert recorded_at < 399
+    # A held poll returns the title recorded last, not the newest one it was given.
+    held = limiter.filter({"app": "Cemu", "title": "fps newest"}, True, 400 * 0.1)
+    assert held["title"] == outs[recorded_at]["title"] != "fps newest"
+    assert held == {"app": "Cemu", "title": outs[recorded_at]["title"]}
+
+
+def test_the_history_of_changes_has_an_upper_limit():
+    limiter = TitleChurnLimiter()
+    for i in range(5000):
+        limiter.filter({"app": "Cemu", "title": f"fps {i}"}, True, i * 0.01)
+    assert len(limiter._changes["Cemu"]) <= limiter.max_changes + 1
 
 
 def test_a_title_a_rule_replaced_is_not_held():
