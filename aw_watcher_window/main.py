@@ -6,7 +6,7 @@ import signal
 import subprocess
 import sys
 from datetime import datetime, timezone
-from time import sleep
+from time import monotonic, sleep
 
 from aw_client import ActivityWatchClient
 from aw_core.log import setup_logging
@@ -17,6 +17,7 @@ from .exceptions import FatalError
 from .lib import get_current_window
 from .privacy_filter import apply_privacy_filters, compile_privacy_rules
 from .research_filter import transform as research_transform
+from .title_churn import TitleChurnLimiter
 from .macos_cli import build_swift_command, build_swift_environment
 from .macos_permissions import background_ensure_permissions
 from .unicode_forms import found_in
@@ -79,6 +80,24 @@ def kill_process(pid):
         os.kill(pid, signal.SIGTERM)
     except ProcessLookupError:
         logger.info("Process {} already dead".format(pid))
+
+
+# A Swift helper that can't work, for example because of a broken entry in
+# exclude_titles, ends well within this many seconds.
+SWIFT_HELPER_SETTLED = 3
+
+
+def wait_for_swift_helper(process):
+    """Wait for the Swift helper, and ask for the accessibility permission once it runs.
+
+    The app starts a watcher that ended with an error again and again. Asking before
+    the helper has settled would bring the dialog back with each of these tries.
+    """
+    try:
+        return process.wait(timeout=SWIFT_HELPER_SETTLED)
+    except subprocess.TimeoutExpired:
+        background_ensure_permissions()
+        return process.wait()
 
 
 def swift_helper_exit_status(returncode):
@@ -222,9 +241,6 @@ def main():
     ):
         raise Exception("DISPLAY environment variable not set")
 
-    if sys.platform == "darwin":
-        background_ensure_permissions()
-
     client = ActivityWatchClient(
         "aw-watcher-window", host=args.host, port=args.port, testing=args.testing
     )
@@ -282,7 +298,7 @@ def main():
                 )
                 # terminate swift process when this process dies
                 signal.signal(signal.SIGTERM, lambda *_: kill_process(p.pid))
-                status = swift_helper_exit_status(p.wait())
+                status = swift_helper_exit_status(wait_for_swift_helper(p))
                 if status:
                     logger.error("Swift helper exited with status %s", status)
                     sys.exit(status)
@@ -290,14 +306,20 @@ def main():
                 print("KeyboardInterrupt")
                 kill_process(p.pid)
         else:
+            # Compiled first: a broken one ends the watcher, and then no dialog should
+            # come up (see wait_for_swift_helper).
+            exclude_titles = [try_compile_regex(t) for t in args.exclude_titles]
+            exclude_apps = [try_compile_regex(app) for app in args.exclude_apps]
+            if sys.platform == "darwin":
+                background_ensure_permissions()
             status = heartbeat_loop(
                 client,
                 bucket_id,
                 poll_time=args.poll_time,
                 strategy=args.strategy,
                 exclude_title=args.exclude_title,
-                exclude_titles=[try_compile_regex(t) for t in args.exclude_titles],
-                exclude_apps=[try_compile_regex(app) for app in args.exclude_apps],
+                exclude_titles=exclude_titles,
+                exclude_apps=exclude_apps,
                 research_category_map=research_category_map,
                 research_app_category_map=research_app_category_map,
                 privacy_filter_rules=privacy_filter_rules,
@@ -338,6 +360,7 @@ def heartbeat_loop(
     # shorter than compute_pulsetime(poll_time) is attributed to the preceding
     # app — a privacy leak (aw-watcher-window#156 review).
     _chain_broken_by_exclusion = False
+    title_churn = TitleChurnLimiter()
 
     while True:
         if os.getppid() == 1:
@@ -453,6 +476,7 @@ def heartbeat_loop(
         if current_window is None:
             logger.debug("Unable to fetch window, trying again on next poll")
         else:
+            raw_window = dict(current_window)
             current_window = transform_window(
                 current_window,
                 exclude_title=exclude_title,
@@ -472,7 +496,19 @@ def heartbeat_loop(
                 # attributed to the preceding app).
                 logger.debug("Window excluded (privacy filter or exclude_apps), skipping heartbeat")
                 _chain_broken_by_exclusion = True
+                title_churn.reset()
             else:
+                # Runs after the exclusion and privacy rules, which saw every raw title.
+                # A rewrite only changes part of the title: the churn is judged on
+                # what it leaves, so it counts as plain. An exclusion or a
+                # redaction differs from the rewrite-only result.
+                rewrite_only = apply_privacy_filters(
+                    raw_window,
+                    [r for r in privacy_filter_rules or [] if r["action"] == "rewrite"],
+                )
+                current_window = title_churn.filter(
+                    current_window, current_window == rewrite_only, monotonic()
+                )
                 now = datetime.now(timezone.utc)
                 current_window_event = Event(timestamp=now, data=current_window)
 

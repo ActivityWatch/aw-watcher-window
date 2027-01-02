@@ -294,6 +294,97 @@ struct MacOSStateTests {
         "a computer called \(computer) must get its own bucket, not \(url?.absoluteString ?? "a crash")"
       )
     }
+    // A title that changes ten times a second is let through 30 times, then once per 10 s.
+    var spinner = TitleChurnLimiter()
+    var spinnerSent = 0
+    for i in 0..<6000 {  // ten minutes at 10 Hz
+      if spinner.admits(app: "Terminal", title: "frame \(i)", plain: true, now: Double(i) * 0.1) {
+        spinnerSent += 1
+      }
+    }
+    expect(spinnerSent <= 30 + 60 + 2, "a spinner must be bounded, sent \(spinnerSent)")
+    expect(spinnerSent > 30, "a spinner must still be recorded, sent \(spinnerSent)")
+
+    // Somebody going through files, one every 2.5 s, loses none.
+    var files = TitleChurnLimiter()
+    var filesSent = 0
+    for i in 0..<48 {
+      if files.admits(app: "Vim", title: "file\(i).py", plain: true, now: Double(i) * 2.5) {
+        filesSent += 1
+      }
+    }
+    expect(filesSent == 48, "quick but human title changes must all be recorded, sent \(filesSent)")
+
+    // A change of app, and a title that a rule replaced, are never held.
+    var busy = TitleChurnLimiter()
+    for i in 0..<200 {
+      _ = busy.admits(app: "Cemu", title: "fps \(i)", plain: true, now: Double(i) * 0.1)
+    }
+    expect(
+      busy.admits(app: "Slack", title: "general", plain: true, now: 20.05),
+      "a change of app must not be held back"
+    )
+    for i in 0..<200 {
+      _ = busy.admits(app: "Cemu", title: "fps \(i)", plain: true, now: 20.1 + Double(i) * 0.1)
+    }
+    expect(
+      busy.admits(app: "Cemu", title: "excluded", plain: false, now: 40.15),
+      "an excluded title must not be held back"
+    )
+    expect(
+      busy.admits(app: "Cemu", title: "fps 1000", plain: true, now: 40.2),
+      "the first title after an excluded one must not be held back"
+    )
+
+    // When the churn stops, the title that is current is recorded within one interval.
+    var calm = TitleChurnLimiter()
+    for i in 0..<200 {
+      _ = calm.admits(app: "Cemu", title: "fps \(i)", plain: true, now: Double(i) * 0.1)
+    }
+    var recordedAt: Double? = nil
+    var t = 20.0
+    while t < 40.0 && recordedAt == nil {
+      t += 0.5
+      if calm.admits(app: "Cemu", title: "paused", plain: true, now: t) {
+        recordedAt = t - 20.0
+      }
+    }
+    expect((recordedAt ?? 99) <= 10.0, "the current title must be recorded within one interval")
+
+    // A different page is never held, even when its title keeps changing.
+    var ticker = TitleChurnLimiter()
+    for i in 0..<200 {
+      _ = ticker.admits(app: "Chrome", title: "Ticker \(i)", url: "https://a.example/", plain: true, now: Double(i) * 0.1)
+    }
+    expect(
+      ticker.admits(app: "Chrome", title: "Ticker 500", url: "https://b.example/", plain: true, now: 20.05),
+      "a changed URL must not be held back"
+    )
+
+    // The 10 s poll is no help: one that comes just before the interval is over is
+    // held, and the next is a period later. So a held title is read again when
+    // `holdRemaining` is over, and that read is recorded, whatever time the poll has.
+    for pollOffset in stride(from: 0.0, through: 9.5, by: 0.5) {
+      var still = TitleChurnLimiter()
+      for i in 0..<200 {
+        _ = still.admits(app: "Cemu", title: "fps \(i)", plain: true, now: Double(i) * 0.1)
+      }
+      var now = 20.0 + pollOffset
+      var recordedAfter: Double? = nil
+      if still.admits(app: "Cemu", title: "paused", plain: true, now: now) {
+        recordedAfter = pollOffset
+      } else {
+        now += still.holdRemaining(now: now) + 0.1
+        if still.admits(app: "Cemu", title: "paused", plain: true, now: now) {
+          recordedAfter = now - 20.0
+        }
+      }
+      expect(
+        (recordedAfter ?? 99) <= 10.2,
+        "a title that stopped changing must be recorded within one interval, poll at +\(pollOffset)s: \(recordedAfter ?? -1)"
+      )
+    }
+
     print("macOS foreground state tests passed")
   }
 }
