@@ -657,6 +657,7 @@ class MainThing {
   var oldWindow: AXUIElement?
   var titleNotificationRegistered = false
   var pollingTimer: Timer?
+  var titleChurn = TitleChurnLimiter()
   // Bumped on every focus event; settle re-reads from an older event are dropped.
   var settleGeneration = 0
 
@@ -1022,6 +1023,7 @@ class MainThing {
     // so the excluded interval stays a gap (ActivityWatch/aw-watcher-window#156).
     if appShouldBeExcluded(applicationName) {
       heartbeatSender.dropForExclusion()
+      titleChurn.reset()
       return
     }
 
@@ -1118,6 +1120,7 @@ class MainThing {
       data.title = zoomMeetingTitle(topic: zoomMeetingTopic(window: window), windowTitle: windowTitle)
     }
 
+    let unfiltered = data
     if researchEnabled {
       data = applyResearchFilter(data)
     } else if excludeTitle || titlesForExclusionCheck(finalTitle: data.title ?? "", originalTitle: originalTitle).contains(where: titleShouldBeExcluded) {
@@ -1127,6 +1130,14 @@ class MainThing {
       data.url = nil
     }
 
+    // After the exclusion and research rules, which saw every title.
+    guard titleChurn.admits(
+      app: data.app, title: data.title ?? "", plain: data == unfiltered,
+      now: ProcessInfo.processInfo.systemUptime
+    ) else {
+      debug("holding back a title that keeps changing: \(data.title ?? "")")
+      return
+    }
     sendHeartbeat(Heartbeat(timestamp: nowTime, data: data))
   }
 

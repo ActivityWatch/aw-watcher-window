@@ -228,3 +228,75 @@ func anyPattern(_ patterns: [NSRegularExpression], matches text: String) -> Bool
     }
   }
 }
+
+/// Holds back titles that keep changing, so one window can't flood the database.
+///
+/// A program that shows a live counter in its title (CEMU's FPS, a timer, a progress
+/// percentage) changes it on every kAXTitleChanged. While the same app has changed its
+/// title more than `maxChanges` times in the last `window` seconds, a title-only change is
+/// let through at most once per `interval`; the heartbeats in between are dropped, which
+/// leaves the time with the title that was recorded last. The 10 s poll delivers the
+/// current title once the interval is over, so it is recorded when the churn stops too.
+///
+/// Never held: a change of app, a title that an exclusion or research rule replaced
+/// (`plain` is false), and the first title after one. The rules have seen every title
+/// before this runs. The same rule, and the same numbers, as title_churn.py.
+struct TitleChurnLimiter {
+  let maxChanges = 30
+  let window: TimeInterval = 60
+  let interval: TimeInterval = 10
+
+  private var lastApp: String?
+  private var lastTitle: String?
+  private var lastPlain = false
+  private var lastChangeAt: TimeInterval = 0
+  private var changes: [String: [TimeInterval]] = [:]
+  private var seen: [String: String] = [:]
+
+  /// Whether to send this heartbeat. `now` is a monotonic time in seconds.
+  mutating func admits(app: String, title: String, plain: Bool, now: TimeInterval) -> Bool {
+    if !plain {
+      seen[app] = nil
+      return send(app: app, title: title, plain: plain, now: now, changed: true)
+    }
+
+    let changedApp = lastApp == nil || lastApp != app || !lastPlain
+    var times = changes[app] ?? []
+    if seen[app] != title {
+      if seen[app] != nil {
+        times.append(now)
+      }
+      seen[app] = title
+    }
+    times.removeAll { now - $0 > window }
+    changes[app] = times.isEmpty ? nil : times
+
+    if changedApp {
+      return send(app: app, title: title, plain: plain, now: now, changed: true)
+    }
+    if title == lastTitle {
+      return send(app: app, title: title, plain: plain, now: now, changed: false)
+    }
+    if times.count > maxChanges && now - lastChangeAt < interval {
+      return false
+    }
+    return send(app: app, title: title, plain: plain, now: now, changed: true)
+  }
+
+  private mutating func send(app: String, title: String, plain: Bool, now: TimeInterval, changed: Bool) -> Bool {
+    if changed {
+      lastChangeAt = now
+    }
+    lastApp = app
+    lastTitle = title
+    lastPlain = plain
+    return true
+  }
+
+  /// Forget the last window, for example after an excluded app was in front.
+  mutating func reset() {
+    lastApp = nil
+    lastTitle = nil
+    lastPlain = false
+  }
+}
