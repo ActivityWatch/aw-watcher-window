@@ -20,6 +20,7 @@ from .research_filter import transform as research_transform
 from .macos_cli import build_swift_command, build_swift_environment
 from .macos_permissions import background_ensure_permissions
 from .unicode_forms import found_in
+from .workspace import DesktopTimeline, read_x11_root_property, unsupported_reason
 
 logger = logging.getLogger(__name__)
 
@@ -262,6 +263,22 @@ def main():
         )
         raw_privacy_filter_rules = getattr(args, "privacy_filter_rules", [])
         privacy_filter_rules = compile_privacy_rules(raw_privacy_filter_rules)
+        desktop_timeline = None
+        if getattr(args, "track_workspaces", False):
+            reason = unsupported_reason(
+                sys.platform, args.research_enabled, os.environ
+            )
+            if reason:
+                logger.warning("Not tracking workspaces: %s", reason)
+            else:
+                desktop_timeline = DesktopTimeline(
+                    client,
+                    read_x11_root_property,
+                    compute_pulsetime(args.poll_time),
+                )
+                logger.info(
+                    "Tracking workspaces by name in bucket %s", desktop_timeline.bucket
+                )
         if sys.platform == "darwin" and args.strategy == "swift":
             # Gate on the *configured* rules, not the compiled subset: if every
             # rule was invalid there are no compiled rules, but the user still
@@ -322,6 +339,7 @@ def main():
                 research_category_map=research_category_map,
                 research_app_category_map=research_app_category_map,
                 privacy_filter_rules=privacy_filter_rules,
+                desktop_timeline=desktop_timeline,
             )
             if status:
                 sys.exit(status)
@@ -338,6 +356,7 @@ def heartbeat_loop(
     research_category_map=None,
     research_app_category_map=None,
     privacy_filter_rules=None,
+    desktop_timeline=None,
 ) -> int:
     """
     Poll the active window until something ends the loop.
@@ -364,6 +383,19 @@ def heartbeat_loop(
         if os.getppid() == 1:
             logger.info("window-watcher stopped because parent process died")
             break
+
+        if desktop_timeline is not None:
+            # Before the window poll, which can skip ahead on an error: the
+            # workspace in view is known whether or not a window has focus.
+            try:
+                desktop_timeline.poll()
+            except (FatalError, OSError):
+                try:
+                    logger.exception("Fatal error, stopping")
+                except OSError:
+                    # stdout may be closed; the return below is what matters
+                    pass
+                return 1
 
         current_window = None
         try:

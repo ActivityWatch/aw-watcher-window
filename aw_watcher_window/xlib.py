@@ -4,7 +4,7 @@ from typing import Optional
 
 import Xlib
 import Xlib.display
-from Xlib import X
+from Xlib import X, Xatom
 from Xlib.xobject.drawable import Window
 
 from . import xauth
@@ -47,6 +47,38 @@ def _get_current_window_id() -> Optional[int]:
     # The second has in my attempts always been 0 or rubbish.
     window_id = window_prop.value[0]
     return window_id if window_id != 0 else None
+
+
+_STRING_ROOT_PROPERTIES = {"_NET_DESKTOP_NAMES"}
+
+
+def read_root_property(name: str):
+    """
+    Value of a root window property, or None if it is not set or has another type.
+
+    The type is the one the EWMH spec gives the property, so a value stored as a
+    string where a CARDINAL belongs is not read as a number.
+
+    For the workspace timeline, which reads the desktop in view, not a window's.
+    """
+    try:
+        kind = (
+            display.get_atom("UTF8_STRING")
+            if name in _STRING_ROOT_PROPERTIES
+            else Xatom.CARDINAL
+        )
+        prop = screen.root.get_full_property(display.get_atom(name), kind)
+    except Xlib.error.ConnectionClosedError:
+        try:
+            logger.warning("X server closed connection, exiting")
+        except OSError:
+            # stdio is probably closed at this point, as in get_current_window
+            pass
+        raise FatalError()
+    # The type alone leaves the format open: a CARDINAL of 8-bit bytes is not one
+    # 32-bit number.
+    wanted = 8 if name in _STRING_ROOT_PROPERTIES else 32
+    return None if prop is None or prop.format != wanted else prop.value
 
 
 def _get_window(window_id: int) -> Window:

@@ -14,6 +14,7 @@ exclude_title = false
 exclude_titles = []
 exclude_apps = []
 poll_time = 1.0
+track_workspaces = false
 strategy_macos = "swift"
 """.strip()
 
@@ -56,6 +57,7 @@ def parse_args():
         default_exclude_apps = [default_exclude_apps]
     default_strategy_macos = config["strategy_macos"]
     default_research_enabled = config.get("research_enabled", False)
+    default_track_workspaces = config.get("track_workspaces", False)
 
     parser = argparse.ArgumentParser(
         description="A cross platform window watcher for Activitywatch.\nSupported on: Linux (X11), macOS and Windows."
@@ -107,6 +109,20 @@ def parse_args():
         dest="research_enabled",
         action="store_false",
         help="Disable Research Edition mode, even when enabled in the config file.",
+    )
+    workspace_group = parser.add_mutually_exclusive_group()
+    workspace_group.add_argument(
+        "--track-workspaces",
+        dest="track_workspaces",
+        action="store_true",
+        default=default_track_workspaces,
+        help="(Linux/X11 only) Also record which workspace is in view, by its name, in a separate bucket. Off by default: workspace names can name clients or private projects.",
+    )
+    workspace_group.add_argument(
+        "--no-track-workspaces",
+        dest="track_workspaces",
+        action="store_false",
+        help="Do not record workspaces, even when enabled in the config file.",
     )
     parsed_args = parser.parse_args()
     # The config values are applied here and not as argparse defaults, since

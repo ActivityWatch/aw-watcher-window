@@ -92,3 +92,29 @@ The first rule does not match Chrome, Chromium or Brave incognito windows under 
 
 > **macOS note**: The default `swift` strategy sends heartbeats from a separate binary and cannot apply these rules. If `privacy_filter` is configured, the watcher **refuses to start** under `--strategy swift` so titles are not leaked. Use `--strategy jxa` or `--strategy applescript` on macOS.
 
+## Workspace timeline (Linux/X11, opt-in)
+
+If you name your workspaces after projects, the watcher can also record which one is in view, in a separate `aw-watcher-desktop_<hostname>` bucket (type `current-desktop`, the shape `aw-workspace-watcher-win` writes on Windows). Window events are unchanged.
+
+It is **off by default**: a workspace name can name a client or a private project, and a title filter does not redact it. Turn it on with `--track-workspaces`, or in the config file:
+
+```toml
+[aw-watcher-window]
+track_workspaces = true
+```
+
+`--no-track-workspaces` overrides the config. Research Edition, Wayland, macOS and Windows do not collect it; the watcher says why and carries on.
+
+- It reads the root window's `_NET_CURRENT_DESKTOP` and `_NET_DESKTOP_NAMES`, so it also works with no focused window and with sticky windows, which have no workspace of their own. Your window manager has to set both.
+- **The name is the identity.** X11 has no persistent workspace id. Two workspaces with the same name count as one, renaming one starts a new project, and giving a name back joins its old time. The index is recorded as it was at the time and is not an identity.
+- A sample that cannot be trusted (missing or invalid properties, an index that does not exist) is skipped with one warning, never guessed, and never stops window tracking.
+- If another program already keeps a `current-desktop` bucket for this host, the watcher turns this off instead of mixing two timelines.
+
+Time per workspace, with the part you were actually at the computer taken from the AFK watcher:
+
+```sh
+python -m aw_watcher_window.workspace_report --days 7
+python -m aw_watcher_window.workspace_report --workspace "Client A"
+```
+
+It shows how long each workspace was in view next to how much of that was not-afk, and the top apps in that active time. Without AFK data the active time is shown as unavailable, not as the raw duration. Use `--hostname`, `--desktop-bucket`, `--afk-bucket` or `--window-bucket` to pick other buckets.
