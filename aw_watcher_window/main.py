@@ -17,6 +17,7 @@ from .exceptions import FatalError
 from .lib import get_current_window
 from .privacy_filter import apply_privacy_filters, compile_privacy_rules
 from .research_filter import transform as research_transform
+from .title_spinner import without_spinner
 from .macos_cli import build_swift_command, build_swift_environment
 from .macos_permissions import background_ensure_permissions
 from .unicode_forms import found_in
@@ -567,5 +568,10 @@ def transform_window(
         # The URL identifies the page at least as precisely as the title, so an
         # excluded window must not report it either (matches the swift helper).
         current_window.pop("url", None)
+
+    # Last, so the rules above still see the title as it was. Frames of a spinner in
+    # the title would otherwise each be an event of their own.
+    if isinstance(current_window.get("title"), str):
+        current_window["title"] = without_spinner(current_window["title"])
 
     return current_window

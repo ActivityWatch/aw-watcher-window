@@ -297,6 +297,21 @@ func parseOptionalArguments(_ arguments: ArraySlice<String>) {
   }
 }
 
+/// Terminal tools such as Codex show a braille spinner in the window title and turn it
+/// about ten times a second; each frame is a different title and was an event of its
+/// own. Without the frames they are one title. Same rule as title_spinner.py.
+func withoutSpinner(_ title: String) -> String {
+  func isBraille(_ scalar: Unicode.Scalar) -> Bool {
+    return (0x2800...0x28FF).contains(scalar.value)
+  }
+  guard title.unicodeScalars.contains(where: isBraille) else {
+    return title
+  }
+  var kept = String.UnicodeScalarView()
+  kept.append(contentsOf: title.unicodeScalars.filter { !isBraille($0) })
+  return String(kept).split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+}
+
 func titleShouldBeExcluded(_ title: String) -> Bool {
   return anyPattern(excludeTitlePatterns, matches: title)
 }
@@ -1125,6 +1140,11 @@ class MainThing {
       // the URL identifies the page at least as precisely as the title does,
       // so an excluded window must not report it either
       data.url = nil
+    }
+
+    // Last, so the exclusion rules above still saw the title as it was.
+    if let title = data.title {
+      data.title = withoutSpinner(title)
     }
 
     sendHeartbeat(Heartbeat(timestamp: nowTime, data: data))
