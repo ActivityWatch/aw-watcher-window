@@ -57,6 +57,17 @@ def test_compile_unknown_action_skipped():
     assert rules == []
 
 
+@pytest.mark.parametrize("action", [["drop"], {"type": "drop"}, 123, None])
+def test_compile_non_string_action_skipped(action, caplog):
+    with caplog.at_level("ERROR", logger="aw_watcher_window.privacy_filter"):
+        rules = compile_privacy_rules(
+            [{"pattern": "foo", "action": action}, {"pattern": "bar", "action": "drop"}]
+        )
+    assert len(rules) == 1
+    assert rules[0]["pattern"].pattern == "bar"
+    assert "unknown action" in caplog.text
+
+
 def test_compile_missing_pattern_skipped():
     rules = compile_privacy_rules([{"action": "drop"}])
     assert rules == []
