@@ -51,6 +51,8 @@ class TitleChurnLimiter:
         # Per app: when its title changed (pruned to `window`), and the title last seen.
         self._changes = {}
         self._seen = {}
+        # Per app: the URL it was last seen with.
+        self._urls = {}
 
     def filter(self, window, plain, now):
         """Return the window to record for this poll.
@@ -72,15 +74,14 @@ class TitleChurnLimiter:
             or self._last.get("url") != window.get("url")
             or not self._last_plain
         )
-        if (
-            self._last is not None
-            and self._last.get("app") == app
-            and self._last.get("url") != window.get("url")
-        ):
-            # Another page in the same app: the old page's churn says nothing about
-            # the new one, and browsers often show the new URL with the old title
-            # for a moment, which must not leave the new page's title held.
+        url = window.get("url")
+        if app in self._urls and self._urls[app] != url:
+            # Another page in the same app, whatever was in front in between: the old
+            # page's churn says nothing about the new one, and browsers often show the
+            # new URL with the old title for a moment, which must not leave the new
+            # page's title held.
             self._changes.pop(app, None)
+        self._urls[app] = url
         # Only the newest max_changes + 1 matter for "more than max_changes in the
         # window", so the history and the pruning below have an upper limit.
         changes = self._changes.setdefault(app, deque(maxlen=self.max_changes + 1))

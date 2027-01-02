@@ -254,6 +254,8 @@ struct TitleChurnLimiter {
   private var lastChangeAt: TimeInterval = 0
   private var changes: [String: [TimeInterval]] = [:]
   private var seen: [String: String] = [:]
+  // Per app: the URL it was last seen with (nil inside is an app with no URL).
+  private var urls: [String: String?] = [:]
 
   /// Whether to send this heartbeat. `now` is a monotonic time in seconds.
   mutating func admits(app: String, title: String, url: String? = nil, plain: Bool, now: TimeInterval) -> Bool {
@@ -263,11 +265,13 @@ struct TitleChurnLimiter {
     }
 
     let changedApp = lastApp == nil || lastApp != app || lastURL != url || !lastPlain
-    if lastApp == app && lastURL != url {
-      // Another page in the same app: the old page's churn says nothing about the new
-      // one, and browsers often show the new URL with the old title for a moment.
+    if let known = urls[app], known != url {
+      // Another page in the same app, whatever was in front in between: the old page's
+      // churn says nothing about the new one, and browsers often show the new URL with
+      // the old title for a moment.
       changes[app] = nil
     }
+    urls[app] = .some(url)
     var times = changes[app] ?? []
     if seen[app] != title {
       if seen[app] != nil {
