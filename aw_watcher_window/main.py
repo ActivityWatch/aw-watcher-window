@@ -6,7 +6,7 @@ import signal
 import subprocess
 import sys
 from datetime import datetime, timezone
-from time import sleep
+from time import monotonic, sleep
 
 from aw_client import ActivityWatchClient
 from aw_core.log import setup_logging
@@ -17,6 +17,7 @@ from .exceptions import FatalError
 from .lib import get_current_window
 from .privacy_filter import apply_privacy_filters, compile_privacy_rules
 from .research_filter import transform as research_transform
+from .title_churn import TitleChurnLimiter
 from .macos_cli import build_swift_command, build_swift_environment
 from .macos_permissions import background_ensure_permissions
 from .unicode_forms import found_in
@@ -359,6 +360,7 @@ def heartbeat_loop(
     # shorter than compute_pulsetime(poll_time) is attributed to the preceding
     # app — a privacy leak (aw-watcher-window#156 review).
     _chain_broken_by_exclusion = False
+    title_churn = TitleChurnLimiter()
 
     while True:
         if os.getppid() == 1:
@@ -474,6 +476,7 @@ def heartbeat_loop(
         if current_window is None:
             logger.debug("Unable to fetch window, trying again on next poll")
         else:
+            raw_window = dict(current_window)
             current_window = transform_window(
                 current_window,
                 exclude_title=exclude_title,
@@ -493,7 +496,19 @@ def heartbeat_loop(
                 # attributed to the preceding app).
                 logger.debug("Window excluded (privacy filter or exclude_apps), skipping heartbeat")
                 _chain_broken_by_exclusion = True
+                title_churn.reset()
             else:
+                # Runs after the exclusion and privacy rules, which saw every raw title.
+                # A rewrite only changes part of the title: the churn is judged on
+                # what it leaves, so it counts as plain. An exclusion or a
+                # redaction differs from the rewrite-only result.
+                rewrite_only = apply_privacy_filters(
+                    raw_window,
+                    [r for r in privacy_filter_rules or [] if r["action"] == "rewrite"],
+                )
+                current_window = title_churn.filter(
+                    current_window, current_window == rewrite_only, monotonic()
+                )
                 now = datetime.now(timezone.utc)
                 current_window_event = Event(timestamp=now, data=current_window)
 
