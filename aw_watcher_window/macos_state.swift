@@ -60,7 +60,7 @@ func shouldAttemptTitleNotificationRegistration(
 }
 
 /// Browser ScriptingBridge is URL/title enrichment, and for Chrome the only
-/// incognito detector. Safari cannot expose private-browsing state at all.
+/// incognito detector. Safari's has no private-browsing state, see safariIsPrivate.
 /// If that lookup fails, keep the app identity so foreground tracking stays
 /// coherent, but drop title and URL so a private page cannot leak via AX.
 func browserHeartbeatAfterContextFailure(app: String) -> BrowserFallbackHeartbeat {
@@ -227,6 +227,50 @@ func anyPattern(_ patterns: [NSRegularExpression], matches text: String) -> Bool
           && matches(pattern, decomposed))
     }
   }
+}
+
+/// The accessibility title of a private Safari window, around the title of its page
+struct PrivateTitleFormat: Equatable {
+  let prefix: String
+  let suffix: String
+}
+
+/// Safari's translations of "%@, Private Browsing". All of them, because the language of
+/// Safari's interface need not be ours.
+func safariPrivateTitleFormats(resources: String) -> [PrivateTitleFormat] {
+  let folders = (try? FileManager.default.contentsOfDirectory(atPath: resources)) ?? []
+  return folders.filter { $0.hasSuffix(".lproj") }.compactMap { folder in
+    let table = NSDictionary(contentsOfFile: "\(resources)/\(folder)/Localizable.strings")
+    // Thai has "%[tt]@" for "%@"
+    guard let format = table?["%@, Private Browsing"] as? String,
+          let page = format.range(of: #"%(\[[a-z]+\])?@"#, options: .regularExpression),
+          // without any text of its own it would match every title
+          page != format.startIndex..<format.endIndex else {
+      return nil
+    }
+    return PrivateTitleFormat(
+      prefix: String(format[..<page.lowerBound]), suffix: String(format[page.upperBound...]))
+  }
+}
+
+/// Whether Safari's window in front is private, by the accessibility titles of its focused
+/// window and of any other that may be the one in front. Nil if there's no telling: without
+/// a format, or without the title of the focused window.
+func safariIsPrivate(
+  focusedTitle: String?, otherTitles: [String?], formats: [PrivateTitleFormat]
+) -> Bool? {
+  let isPrivate = ([focusedTitle] + otherTitles).compactMap { $0 }.contains { title in
+    formats.contains { title.hasPrefix($0.prefix) && title.hasSuffix($0.suffix) }
+  }
+  if isPrivate { return true }
+  return focusedTitle == nil || formats.isEmpty ? nil : false
+}
+
+// Safari scripts its front browser window even with another one, such as Settings or
+// the Web Inspector, in front of it. A profile's name can precede the window's title.
+func safariShows(windowName: String?, titles: [String?]) -> Bool {
+  guard let name = windowName, !name.isEmpty else { return false }
+  return titles.contains { $0 == name || $0?.hasSuffix(" — \(name)") == true }
 }
 
 /// Holds back titles that keep changing, so one window can't flood the database.

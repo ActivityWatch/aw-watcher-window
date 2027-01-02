@@ -19,9 +19,31 @@ function windowWithTitle(title, isMain = false) {
   };
 }
 
-function capture(appName, app = {}, windows = () => []) {
+// The two Foundation calls that read Safari's localized strings
+function foundation(languages) {
+  const ObjC = { import: () => {}, deepUnwrap: (x) => x, unwrap: (x) => x };
+  const $ = {
+    NSFileManager: { defaultManager: {
+      contentsOfDirectoryAtPathError: () => Object.keys(languages),
+    } },
+    NSDictionary: { dictionaryWithContentsOfFile: (path) => {
+      const format = languages[path.split("/").at(-2)];
+      return { isNil: () => format === null, objectForKey: () => format };
+    } },
+  };
+  return { ObjC, $ };
+}
+
+const safariLanguages = {
+  "en.lproj": "%@, Private Browsing",
+  "th.lproj": "ส่วนตัว%[tt]@",
+  "Base.lproj": null,
+};
+
+function capture(appName, app = {}, windows = () => [], languages = safariLanguages) {
   const proc = { displayedName: () => appName, windows };
   const result = vm.runInNewContext(source, {
+    ...foundation(languages),
     Application: (name) => name === "System Events"
       ? { processes: { whose: () => [proc] } }
       : app,
@@ -35,21 +57,51 @@ function check(name, actual, expected) {
   cases++;
 }
 
-check("Safari document", capture("Safari", {
-  documents: [{ url: () => "https://example.com", name: () => "Example" }],
-}), { app: "Safari", title: "Example", url: "https://example.com" });
+// `documents` and `windows` both name the page of Safari's front browser window
+function safari(windowName, url = "https://example.com", name = "Example") {
+  const page = { url: () => url, name: () => name };
+  return { documents: [page], windows: [{ name: () => windowName, currentTab: () => page }] };
+}
+const page = safari("Example");
+const secret = safari("Secret", "https://secret.example", "Secret");
+const main = (title) => () => [windowWithTitle(title, true)];
+const recorded = { app: "Safari", title: "Example", url: "https://example.com" };
+const appOnly = { app: "Safari", title: "" };
+check("Safari document", capture("Safari", page, main("Example")), recorded);
+check("Safari profile window", capture("Safari", page, main("Work — Example")), recorded);
 
-check("Safari no document", capture("Safari", { documents: [] },
-  () => [windowWithTitle("DevTools", true)]),
-{ app: "Safari", title: "DevTools" });
+const asked = () => { throw new Error("private page was asked for"); };
+const unread = { get documents() { return asked(); }, get windows() { return asked(); } };
+for (const title of ["Secret, Private Browsing", "ส่วนตัวSecret"]) {
+  check(`Safari private window: ${title}`, capture("Safari", unread, main(title)),
+    { app: "Safari", title: "", incognito: true });
+}
 
-check("Safari no windows", capture("Safari", { documents: [] }),
+// Safari goes on answering for the browser window below these
+for (const title of ["Extensions", "Web Inspector — https://secret.example", ""]) {
+  check(`Safari window "${title}" over a private one`,
+    capture("Safari", secret, main(title)), appOnly);
+}
+check("Safari title still changing", capture("Safari", safari("Loading"), main("Example")), appOnly);
+
+const titles = ["Example", "Example", "Secret, Private Browsing"];
+check("Safari window changes while the page is read", capture("Safari", page,
+  () => [windowWithTitle(titles.shift(), true)]),
+{ app: "Safari", title: "", incognito: true });
+
+check("Safari without localized formats", capture("Safari", page, main("Example"), {}), appOnly);
+check("Safari window without a title", capture("Safari", page, main(null)), appOnly);
+
+check("Safari no browser window", capture("Safari", { documents: [], windows: [] },
+  main("Web Inspector — https://example.com")), appOnly);
+
+check("Safari no windows", capture("Safari", { documents: [], windows: [] }),
   { app: "Safari", title: "No window" });
 
-check("Safari title read fails after URL", capture("Safari", {
-  documents: [{ url: () => "https://stale.example", name: fail }],
-}, () => [windowWithTitle("Fallback", true)]),
-{ app: "Safari", title: "Fallback" });
+const failing = { url: () => "https://stale.example", name: fail };
+check("Safari title read fails after URL", capture("Safari",
+  { documents: [failing], windows: [{ name: () => "Fallback", currentTab: () => failing }] },
+  main("Fallback")), appOnly);
 
 for (const appName of ["Google Chrome", "Google Chrome Canary", "Chromium", "Brave Browser"]) {
   check(`${appName} normal`, capture(appName, { windows: [{
