@@ -154,6 +154,56 @@ def test_a_changed_url_is_never_held():
     assert limiter.filter(other, True, 20.05) == other
 
 
+def test_the_new_pages_title_is_not_held_after_a_url_change():
+    # Browsers often report the new URL while the old page's title is still there.
+    # That heartbeat is admitted for its URL and restarts the interval; the page's
+    # own title a second later must not inherit the old page's churn.
+    limiter = TitleChurnLimiter()
+    for i in range(120):
+        limiter.filter(
+            {"app": "Chrome", "title": f"Ticker {i}", "url": "https://a.example/"},
+            True,
+            float(i),
+        )
+    old_title = {"app": "Chrome", "title": "Ticker 119", "url": "https://b.example/"}
+    assert limiter.filter(old_title, True, 120.0) == old_title
+    real = {"app": "Chrome", "title": "Page B", "url": "https://b.example/"}
+    assert limiter.filter(real, True, 121.0) == real
+
+
+def test_the_new_pages_title_is_not_held_after_a_url_change_through_another_app():
+    # A link opened from Slack: the browser was not the last window, so the URL
+    # change can only be seen against the URL the browser had last.
+    limiter = TitleChurnLimiter()
+    for i in range(120):
+        limiter.filter(
+            {"app": "Chrome", "title": f"Ticker {i}", "url": "https://a.example/"},
+            True,
+            float(i),
+        )
+    slack = {"app": "Slack", "title": "general", "url": None}
+    assert limiter.filter(slack, True, 125.0) == slack
+    old_title = {"app": "Chrome", "title": "Ticker 119", "url": "https://b.example/"}
+    assert limiter.filter(old_title, True, 126.0) == old_title
+    real = {"app": "Chrome", "title": "Page B", "url": "https://b.example/"}
+    assert limiter.filter(real, True, 127.0) == real
+
+
+def test_the_new_pages_title_is_not_held_after_a_reset_and_a_url_change():
+    limiter = TitleChurnLimiter()
+    for i in range(120):
+        limiter.filter(
+            {"app": "Chrome", "title": f"Ticker {i}", "url": "https://a.example/"},
+            True,
+            float(i),
+        )
+    limiter.reset()
+    old_title = {"app": "Chrome", "title": "Ticker 119", "url": "https://b.example/"}
+    assert limiter.filter(old_title, True, 125.0) == old_title
+    real = {"app": "Chrome", "title": "Page B", "url": "https://b.example/"}
+    assert limiter.filter(real, True, 126.0) == real
+
+
 def test_loop_keeps_churn_limiting_when_a_rewrite_rule_only_trims_the_title(monkeypatch):
     # The rewrite keeps the counter, so the title still changes every poll.
     clock = iter(i * 1.0 for i in range(10_000))

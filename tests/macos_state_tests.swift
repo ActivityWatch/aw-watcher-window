@@ -311,6 +311,38 @@ struct MacOSStateTests {
       "a changed URL must not be held back"
     )
 
+    // The old title shown with the new URL must not leave the new page's own title held.
+    var moved = TitleChurnLimiter()
+    for i in 0..<120 {
+      _ = moved.admits(app: "Chrome", title: "Ticker \(i)", url: "https://a.example/", plain: true, now: Double(i))
+    }
+    expect(
+      moved.admits(app: "Chrome", title: "Ticker 119", url: "https://b.example/", plain: true, now: 120),
+      "a changed URL must not be held back"
+    )
+    expect(
+      moved.admits(app: "Chrome", title: "Page B", url: "https://b.example/", plain: true, now: 121),
+      "the new page's title must not inherit the old page's churn"
+    )
+
+    // The same, with another app in front in between (a link opened from a chat).
+    var viaSlack = TitleChurnLimiter()
+    for i in 0..<120 {
+      _ = viaSlack.admits(app: "Chrome", title: "Ticker \(i)", url: "https://a.example/", plain: true, now: Double(i))
+    }
+    expect(
+      viaSlack.admits(app: "Slack", title: "general", plain: true, now: 125),
+      "another app must not be held back"
+    )
+    expect(
+      viaSlack.admits(app: "Chrome", title: "Ticker 119", url: "https://b.example/", plain: true, now: 126),
+      "a changed URL must not be held back"
+    )
+    expect(
+      viaSlack.admits(app: "Chrome", title: "Page B", url: "https://b.example/", plain: true, now: 127),
+      "the new page's title must not inherit the old page's churn, whatever was in front between"
+    )
+
     // The 10 s poll is no help: one that comes just before the interval is over is
     // held, and the next is a period later. So a held title is read again when
     // `holdRemaining` is over, and that read is recorded, whatever time the poll has.
