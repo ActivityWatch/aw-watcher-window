@@ -1,5 +1,6 @@
 import logging
 import re
+from functools import lru_cache
 from typing import Any, Dict, List, Optional, Tuple
 
 try:
@@ -49,9 +50,6 @@ _INSPECTOR_KEYS = (
 )
 _PLACEHOLDER = re.compile(r"%(?:\[[a-z]+\])?@")
 
-_safari_private_formats: Optional[List[Tuple[str, str]]] = None
-_inspector_prefixes: Optional[Tuple[str, ...]] = None
-
 
 def _read_tables(resources: str) -> List[Any]:
     """Read a framework's Localizable.strings in every localization."""
@@ -77,12 +75,9 @@ def _read_tables(resources: str) -> List[Any]:
     return [table for table in tables if table is not None]
 
 
+@lru_cache(maxsize=None)
 def _load_safari_private_formats() -> List[Tuple[str, str]]:
     """Read Safari's private-browsing title formats from all localizations."""
-    global _safari_private_formats
-    if _safari_private_formats is not None:
-        return _safari_private_formats
-
     formats: List[Tuple[str, str]] = []
     for table in _read_tables(_SAFARI_RESOURCES):
         fmt = table.objectForKey_("%@, Private Browsing")
@@ -92,7 +87,6 @@ def _load_safari_private_formats() -> List[Tuple[str, str]]:
         if len(parts) == 2 and "".join(parts):
             formats.append((parts[0], parts[1]))
 
-    _safari_private_formats = formats
     if not formats and NSFileManager is not None:
         logger.warning(
             "Can't tell private Safari windows apart, so no Safari title is recorded"
@@ -100,12 +94,9 @@ def _load_safari_private_formats() -> List[Tuple[str, str]]:
     return formats
 
 
+@lru_cache(maxsize=None)
 def _load_inspector_prefixes() -> Tuple[str, ...]:
     """Read how Web Inspector's window titles begin in all localizations."""
-    global _inspector_prefixes
-    if _inspector_prefixes is not None:
-        return _inspector_prefixes
-
     prefixes = set()
     for resources in _INSPECTOR_RESOURCES:
         for table in _read_tables(resources):
@@ -114,12 +105,11 @@ def _load_inspector_prefixes() -> Tuple[str, ...]:
                 if len(parts) > 1 and parts[0]:
                     prefixes.add(parts[0])
 
-    _inspector_prefixes = tuple(sorted(prefixes))
     if not prefixes and NSFileManager is not None:
         logger.warning(
             "Can't recognise Web Inspector windows, so their titles are recorded"
         )
-    return _inspector_prefixes
+    return tuple(sorted(prefixes))
 
 
 def _safari_private(

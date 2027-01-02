@@ -188,11 +188,11 @@ class _Script:
 
 @pytest.fixture
 def get_info(monkeypatch):
-    monkeypatch.setattr(macos_applescript, "_safari_private_formats", _formats())
+    monkeypatch.setattr(macos_applescript, "_load_safari_private_formats", _formats)
     monkeypatch.setattr(
         macos_applescript,
-        "_inspector_prefixes",
-        ("Web Inspector — ", "Inspector web: "),
+        "_load_inspector_prefixes",
+        lambda: ("Web Inspector — ", "Inspector web: "),
     )
 
     def get(app, title):
@@ -241,21 +241,20 @@ def test_applescript_other_titles_are_unchanged(get_info, app, title):
 
 
 def test_applescript_unreadable_formats_hide_safari_title(get_info, monkeypatch):
-    monkeypatch.setattr(macos_applescript, "_safari_private_formats", [])
+    monkeypatch.setattr(macos_applescript, "_load_safari_private_formats", lambda: [])
     assert get_info("Safari", "Example") == {"app": "Safari", "title": ""}
 
 
 def test_applescript_unreadable_inspector_formats_keep_other_titles(
     get_info, monkeypatch
 ):
-    monkeypatch.setattr(macos_applescript, "_inspector_prefixes", None)
-    monkeypatch.setattr(macos_applescript, "_INSPECTOR_RESOURCES", ("/nonexistent/",))
+    assert macos_applescript._read_tables("/nonexistent/") == []
+    monkeypatch.setattr(macos_applescript, "_load_inspector_prefixes", lambda: ())
     assert get_info("Safari", "Example") == {"app": "Safari", "title": "Example"}
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="needs macOS")
-def test_applescript_reads_the_private_title_formats_of_safari(monkeypatch):
-    monkeypatch.setattr(macos_applescript, "_safari_private_formats", None)
+def test_applescript_reads_the_private_title_formats_of_safari():
     formats = macos_applescript._load_safari_private_formats()
     assert len(formats) >= 30
     assert any(
@@ -265,8 +264,7 @@ def test_applescript_reads_the_private_title_formats_of_safari(monkeypatch):
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="needs macOS")
-def test_applescript_reads_the_title_formats_of_web_inspector(monkeypatch):
-    monkeypatch.setattr(macos_applescript, "_inspector_prefixes", None)
+def test_applescript_reads_the_title_formats_of_web_inspector():
     prefixes = macos_applescript._load_inspector_prefixes()
     assert len(prefixes) >= 30
     assert "Web Inspector — " in prefixes
