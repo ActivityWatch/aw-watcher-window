@@ -13,7 +13,7 @@ def test_research_mode_passes_map_to_macos_swift_strategy(monkeypatch):
     class FakeProcess:
         pid = 123
 
-        def wait(self):
+        def wait(self, timeout=None):
             return None
 
     class FakeClient:
@@ -477,7 +477,7 @@ def test_swift_refuses_to_start_when_privacy_filter_configured(monkeypatch):
     class FakeProcess:
         pid = 123
 
-        def wait(self):
+        def wait(self, timeout=None):
             return None
 
     class FakeClient:
@@ -547,7 +547,7 @@ def test_swift_refuses_to_start_when_configured_rules_are_all_invalid(monkeypatc
     class FakeProcess:
         pid = 123
 
-        def wait(self):
+        def wait(self, timeout=None):
             return None
 
     class FakeClient:
@@ -639,7 +639,7 @@ def test_swift_strategy_propagates_helper_crash(monkeypatch):
     class FakeProcess:
         pid = 123
 
-        def wait(self):
+        def wait(self, timeout=None):
             return -6  # SIGABRT from an uncaught NSException
 
     class FakeClient:
@@ -911,7 +911,7 @@ def test_swift_helper_gets_the_authorization_header_in_its_environment(
     class FakeProcess:
         pid = 123
 
-        def wait(self):
+        def wait(self, timeout=None):
             return 0
 
     class FakeClient:

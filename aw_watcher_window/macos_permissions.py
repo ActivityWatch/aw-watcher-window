@@ -5,9 +5,10 @@ logger = logging.getLogger(__name__)
 
 
 def background_ensure_permissions() -> None:
-    permission_process = Process(target=ensure_permissions, args=(()))
-    permission_process.start()
-    return
+    # A daemon, so that the dialog closes with the watcher. Python waits for any other
+    # child before it exits: the watcher would hang, not recording and not restarted,
+    # until somebody closes the dialog.
+    Process(target=ensure_permissions, daemon=True).start()
 
 
 def ensure_permissions() -> None:
