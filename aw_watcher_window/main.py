@@ -81,6 +81,24 @@ def kill_process(pid):
         logger.info("Process {} already dead".format(pid))
 
 
+# A Swift helper that can't work, for example because of a broken entry in
+# exclude_titles, ends well within this many seconds.
+SWIFT_HELPER_SETTLED = 3
+
+
+def wait_for_swift_helper(process):
+    """Wait for the Swift helper, and ask for the accessibility permission once it runs.
+
+    The app starts a watcher that ended with an error again and again. Asking before
+    the helper has settled would bring the dialog back with each of these tries.
+    """
+    try:
+        return process.wait(timeout=SWIFT_HELPER_SETTLED)
+    except subprocess.TimeoutExpired:
+        background_ensure_permissions()
+        return process.wait()
+
+
 def swift_helper_exit_status(returncode):
     """Translate Popen.wait() into a process exit status for the module manager.
 
@@ -222,9 +240,6 @@ def main():
     ):
         raise Exception("DISPLAY environment variable not set")
 
-    if sys.platform == "darwin":
-        background_ensure_permissions()
-
     client = ActivityWatchClient(
         "aw-watcher-window", host=args.host, port=args.port, testing=args.testing
     )
@@ -282,7 +297,7 @@ def main():
                 )
                 # terminate swift process when this process dies
                 signal.signal(signal.SIGTERM, lambda *_: kill_process(p.pid))
-                status = swift_helper_exit_status(p.wait())
+                status = swift_helper_exit_status(wait_for_swift_helper(p))
                 if status:
                     logger.error("Swift helper exited with status %s", status)
                     sys.exit(status)
@@ -290,14 +305,20 @@ def main():
                 print("KeyboardInterrupt")
                 kill_process(p.pid)
         else:
+            # Compiled first: a broken one ends the watcher, and then no dialog should
+            # come up (see wait_for_swift_helper).
+            exclude_titles = [try_compile_regex(t) for t in args.exclude_titles]
+            exclude_apps = [try_compile_regex(app) for app in args.exclude_apps]
+            if sys.platform == "darwin":
+                background_ensure_permissions()
             status = heartbeat_loop(
                 client,
                 bucket_id,
                 poll_time=args.poll_time,
                 strategy=args.strategy,
                 exclude_title=args.exclude_title,
-                exclude_titles=[try_compile_regex(t) for t in args.exclude_titles],
-                exclude_apps=[try_compile_regex(app) for app in args.exclude_apps],
+                exclude_titles=exclude_titles,
+                exclude_apps=exclude_apps,
                 research_category_map=research_category_map,
                 research_app_category_map=research_app_category_map,
                 privacy_filter_rules=privacy_filter_rules,
