@@ -13,7 +13,8 @@ INTERVAL after the previous change.
 
 What is never held back:
 - a change of app, or of URL (a different page is a real switch, even when its
-  title is one that keeps changing),
+  title is one that keeps changing). A change of URL also clears the app's history
+  of title changes, so the new page is judged on its own titles,
 - a title that an exclusion, redaction or research rule has replaced, and the first
   title after one (the rules have already seen every raw title: this runs after
   them, and a held title can't hide a switch to an excluded one or back). A rule
@@ -71,6 +72,15 @@ class TitleChurnLimiter:
             or self._last.get("url") != window.get("url")
             or not self._last_plain
         )
+        if (
+            self._last is not None
+            and self._last.get("app") == app
+            and self._last.get("url") != window.get("url")
+        ):
+            # Another page in the same app: the old page's churn says nothing about
+            # the new one, and browsers often show the new URL with the old title
+            # for a moment, which must not leave the new page's title held.
+            self._changes.pop(app, None)
         # Only the newest max_changes + 1 matter for "more than max_changes in the
         # window", so the history and the pruning below have an upper limit.
         changes = self._changes.setdefault(app, deque(maxlen=self.max_changes + 1))

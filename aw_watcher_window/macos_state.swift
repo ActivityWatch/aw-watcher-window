@@ -263,6 +263,11 @@ struct TitleChurnLimiter {
     }
 
     let changedApp = lastApp == nil || lastApp != app || lastURL != url || !lastPlain
+    if lastApp == app && lastURL != url {
+      // Another page in the same app: the old page's churn says nothing about the new
+      // one, and browsers often show the new URL with the old title for a moment.
+      changes[app] = nil
+    }
     var times = changes[app] ?? []
     if seen[app] != title {
       if seen[app] != nil {
