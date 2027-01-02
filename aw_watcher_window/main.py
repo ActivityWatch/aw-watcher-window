@@ -499,8 +499,15 @@ def heartbeat_loop(
                 title_churn.reset()
             else:
                 # Runs after the exclusion and privacy rules, which saw every raw title.
+                # A rewrite only changes part of the title: the churn is judged on
+                # what it leaves, so it counts as plain. An exclusion or a
+                # redaction differs from the rewrite-only result.
+                rewrite_only = apply_privacy_filters(
+                    raw_window,
+                    [r for r in privacy_filter_rules or [] if r["action"] == "rewrite"],
+                )
                 current_window = title_churn.filter(
-                    current_window, current_window == raw_window, monotonic()
+                    current_window, current_window == rewrite_only, monotonic()
                 )
                 now = datetime.now(timezone.utc)
                 current_window_event = Event(timestamp=now, data=current_window)

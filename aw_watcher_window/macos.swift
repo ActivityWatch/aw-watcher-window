@@ -658,6 +658,7 @@ class MainThing {
   var titleNotificationRegistered = false
   var pollingTimer: Timer?
   var titleChurn = TitleChurnLimiter()
+  var churnReadPending = false
   // Bumped on every focus event; settle re-reads from an older event are dropped.
   var settleGeneration = 0
 
@@ -796,6 +797,19 @@ class MainThing {
         guard let self = self, self.settleGeneration == generation else { return }
         self.reconcileCurrentForegroundApp(source: "settle")
       }
+    }
+  }
+
+  // Read the window again once a held title may be recorded. Without it a title that
+  // has stopped changing waits for the 10 s poll, which can come just before the
+  // interval is over and then misses it by a whole period.
+  func scheduleChurnRead(after delay: TimeInterval) {
+    if churnReadPending { return }
+    churnReadPending = true
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay + 0.1) { [weak self] in
+      guard let self = self else { return }
+      self.churnReadPending = false
+      self.reconcileCurrentForegroundApp(source: "churn")
     }
   }
 
@@ -1131,11 +1145,13 @@ class MainThing {
     }
 
     // After the exclusion and research rules, which saw every title.
+    let churnNow = ProcessInfo.processInfo.systemUptime
     guard titleChurn.admits(
-      app: data.app, title: data.title ?? "", plain: data == unfiltered,
-      now: ProcessInfo.processInfo.systemUptime
+      app: data.app, title: data.title ?? "", url: data.url, plain: data == unfiltered,
+      now: churnNow
     ) else {
       debug("holding back a title that keeps changing: \(data.title ?? "")")
+      scheduleChurnRead(after: titleChurn.holdRemaining(now: churnNow))
       return
     }
     sendHeartbeat(Heartbeat(timestamp: nowTime, data: data))

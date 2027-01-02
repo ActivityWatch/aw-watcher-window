@@ -301,6 +301,40 @@ struct MacOSStateTests {
     }
     expect((recordedAt ?? 99) <= 10.0, "the current title must be recorded within one interval")
 
+    // A different page is never held, even when its title keeps changing.
+    var ticker = TitleChurnLimiter()
+    for i in 0..<200 {
+      _ = ticker.admits(app: "Chrome", title: "Ticker \(i)", url: "https://a.example/", plain: true, now: Double(i) * 0.1)
+    }
+    expect(
+      ticker.admits(app: "Chrome", title: "Ticker 500", url: "https://b.example/", plain: true, now: 20.05),
+      "a changed URL must not be held back"
+    )
+
+    // The 10 s poll is no help: one that comes just before the interval is over is
+    // held, and the next is a period later. So a held title is read again when
+    // `holdRemaining` is over, and that read is recorded, whatever time the poll has.
+    for pollOffset in stride(from: 0.0, through: 9.5, by: 0.5) {
+      var still = TitleChurnLimiter()
+      for i in 0..<200 {
+        _ = still.admits(app: "Cemu", title: "fps \(i)", plain: true, now: Double(i) * 0.1)
+      }
+      var now = 20.0 + pollOffset
+      var recordedAfter: Double? = nil
+      if still.admits(app: "Cemu", title: "paused", plain: true, now: now) {
+        recordedAfter = pollOffset
+      } else {
+        now += still.holdRemaining(now: now) + 0.1
+        if still.admits(app: "Cemu", title: "paused", plain: true, now: now) {
+          recordedAfter = now - 20.0
+        }
+      }
+      expect(
+        (recordedAfter ?? 99) <= 10.2,
+        "a title that stopped changing must be recorded within one interval, poll at +\(pollOffset)s: \(recordedAfter ?? -1)"
+      )
+    }
+
     print("macOS foreground state tests passed")
   }
 }

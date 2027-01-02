@@ -12,10 +12,13 @@ longer held, and the title that is current by then is recorded at the latest
 INTERVAL after the previous change.
 
 What is never held back:
-- a change of app,
-- a title that an exclusion, privacy or research rule has replaced, and the first
+- a change of app, or of URL (a different page is a real switch, even when its
+  title is one that keeps changing),
+- a title that an exclusion, redaction or research rule has replaced, and the first
   title after one (the rules have already seen every raw title: this runs after
-  them, and a held title can't hide a switch to an excluded one or back).
+  them, and a held title can't hide a switch to an excluded one or back). A rule
+  that only rewrites part of a title doesn't count: the churn is judged on the
+  title it leaves.
 
 The Swift helper has the same rule in macos_state.swift (`TitleChurnLimiter`);
 keep the two in step.
@@ -51,8 +54,8 @@ class TitleChurnLimiter:
     def filter(self, window, plain, now):
         """Return the window to record for this poll.
 
-        `plain` says that no rule touched the title, so it is the real one. `now`
-        is a monotonic time in seconds.
+        `plain` says that no rule excluded, redacted or replaced the title (a
+        rewrite of part of it is still plain). `now` is a monotonic time in seconds.
         """
         app = window.get("app")
         title = window.get("title")
@@ -63,7 +66,10 @@ class TitleChurnLimiter:
             return self._send(window, plain, now, changed=True)
 
         changed_app = (
-            self._last is None or self._last.get("app") != app or not self._last_plain
+            self._last is None
+            or self._last.get("app") != app
+            or self._last.get("url") != window.get("url")
+            or not self._last_plain
         )
         changes = self._changes.setdefault(app, deque())
         if self._seen.get(app) != title:

@@ -235,12 +235,13 @@ func anyPattern(_ patterns: [NSRegularExpression], matches text: String) -> Bool
 /// percentage) changes it on every kAXTitleChanged. While the same app has changed its
 /// title more than `maxChanges` times in the last `window` seconds, a title-only change is
 /// let through at most once per `interval`; the heartbeats in between are dropped, which
-/// leaves the time with the title that was recorded last. The 10 s poll delivers the
-/// current title once the interval is over, so it is recorded when the churn stops too.
+/// leaves the time with the title that was recorded last. A held title is read again
+/// when the interval is over (`holdRemaining`), so the current title is recorded when the
+/// churn stops too, within one interval, not at the first 10 s poll after it.
 ///
-/// Never held: a change of app, a title that an exclusion or research rule replaced
-/// (`plain` is false), and the first title after one. The rules have seen every title
-/// before this runs. The same rule, and the same numbers, as title_churn.py.
+/// Never held: a change of app or of URL, a title that an exclusion or research rule
+/// replaced (`plain` is false), and the first title after one. The rules have seen every
+/// title before this runs. The same rule, and the same numbers, as title_churn.py.
 struct TitleChurnLimiter {
   let maxChanges = 30
   let window: TimeInterval = 60
@@ -248,19 +249,20 @@ struct TitleChurnLimiter {
 
   private var lastApp: String?
   private var lastTitle: String?
+  private var lastURL: String?
   private var lastPlain = false
   private var lastChangeAt: TimeInterval = 0
   private var changes: [String: [TimeInterval]] = [:]
   private var seen: [String: String] = [:]
 
   /// Whether to send this heartbeat. `now` is a monotonic time in seconds.
-  mutating func admits(app: String, title: String, plain: Bool, now: TimeInterval) -> Bool {
+  mutating func admits(app: String, title: String, url: String? = nil, plain: Bool, now: TimeInterval) -> Bool {
     if !plain {
       seen[app] = nil
-      return send(app: app, title: title, plain: plain, now: now, changed: true)
+      return send(app: app, title: title, url: url, plain: plain, now: now, changed: true)
     }
 
-    let changedApp = lastApp == nil || lastApp != app || !lastPlain
+    let changedApp = lastApp == nil || lastApp != app || lastURL != url || !lastPlain
     var times = changes[app] ?? []
     if seen[app] != title {
       if seen[app] != nil {
@@ -272,31 +274,38 @@ struct TitleChurnLimiter {
     changes[app] = times.isEmpty ? nil : times
 
     if changedApp {
-      return send(app: app, title: title, plain: plain, now: now, changed: true)
+      return send(app: app, title: title, url: url, plain: plain, now: now, changed: true)
     }
     if title == lastTitle {
-      return send(app: app, title: title, plain: plain, now: now, changed: false)
+      return send(app: app, title: title, url: url, plain: plain, now: now, changed: false)
     }
     if times.count > maxChanges && now - lastChangeAt < interval {
       return false
     }
-    return send(app: app, title: title, plain: plain, now: now, changed: true)
+    return send(app: app, title: title, url: url, plain: plain, now: now, changed: true)
   }
 
-  private mutating func send(app: String, title: String, plain: Bool, now: TimeInterval, changed: Bool) -> Bool {
+  private mutating func send(app: String, title: String, url: String?, plain: Bool, now: TimeInterval, changed: Bool) -> Bool {
     if changed {
       lastChangeAt = now
     }
     lastApp = app
     lastTitle = title
+    lastURL = url
     lastPlain = plain
     return true
+  }
+
+  /// How long until a title that was just held may be recorded.
+  func holdRemaining(now: TimeInterval) -> TimeInterval {
+    return max(0, lastChangeAt + interval - now)
   }
 
   /// Forget the last window, for example after an excluded app was in front.
   mutating func reset() {
     lastApp = nil
     lastTitle = nil
+    lastURL = nil
     lastPlain = false
   }
 }

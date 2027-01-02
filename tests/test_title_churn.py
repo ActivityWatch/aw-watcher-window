@@ -1,6 +1,7 @@
 import re
 
 import aw_watcher_window.main as main_module
+from aw_watcher_window.privacy_filter import compile_privacy_rules
 from aw_watcher_window.title_churn import TitleChurnLimiter
 
 
@@ -125,3 +126,58 @@ def test_loop_sends_the_held_title_and_still_applies_exclusions(monkeypatch):
     # The excluded title was seen by the rule, not held back behind an older title.
     assert titles[-2] == "excluded"
     assert titles[-1] == "fps 9000"
+
+
+def test_a_changed_url_is_never_held():
+    # A ticker tab keeps its title changing; going to another page is a real switch.
+    limiter = TitleChurnLimiter()
+    for i in range(200):
+        limiter.filter(
+            {"app": "Chrome", "title": f"Ticker {i}", "url": "https://a.example/"},
+            True,
+            i * 0.1,
+        )
+    other = {"app": "Chrome", "title": "Ticker 500", "url": "https://b.example/"}
+    assert limiter.filter(other, True, 20.05) == other
+
+
+def test_loop_keeps_churn_limiting_when_a_rewrite_rule_only_trims_the_title(monkeypatch):
+    # The rewrite keeps the counter, so the title still changes every poll.
+    clock = iter(i * 1.0 for i in range(10_000))
+    monkeypatch.setattr(main_module, "monotonic", lambda: next(clock))
+    windows = [{"app": "Cemu", "title": f"Cemu (beta) - FPS {i}"} for i in range(3600)]
+    rules = compile_privacy_rules(
+        [{"pattern": r" \(beta\)", "field": "title", "action": "rewrite", "replacement": ""}]
+    )
+    heartbeats, _ = _run_heartbeat_loop(monkeypatch, windows, privacy_filter_rules=rules)
+    titles = [h.data["title"] for h in heartbeats]
+    assert all("(beta)" not in t for t in titles)
+    # An hour at one title a second: 30, then one per 10 s.
+    assert len(set(titles)) <= 30 + 360 + 2
+
+
+def test_loop_never_holds_a_redacted_title(monkeypatch):
+    clock = iter(i * 0.1 for i in range(10_000))
+    monkeypatch.setattr(main_module, "monotonic", lambda: next(clock))
+    windows = [{"app": "Cemu", "title": f"fps {i}"} for i in range(200)]
+    windows.append({"app": "Cemu", "title": "secret project"})
+    windows.append({"app": "Cemu", "title": "fps 9000"})
+    rules = compile_privacy_rules(
+        [{"pattern": "secret", "field": "title", "action": "redact", "replacement": "hidden"}]
+    )
+    heartbeats, _ = _run_heartbeat_loop(monkeypatch, windows, privacy_filter_rules=rules)
+    titles = [h.data["title"] for h in heartbeats]
+    assert titles[-2:] == ["hidden", "fps 9000"]
+
+
+def test_a_still_title_is_recorded_within_an_interval_of_the_next_poll():
+    # With the default 1 s poll a held title is re-read every second, so it lands
+    # at most one poll after the interval is over.
+    for offset in (0.0, 0.3, 0.9):
+        probe = TitleChurnLimiter()
+        for i in range(200):
+            probe.filter({"app": "Cemu", "title": f"fps {i}"}, True, i * 0.1)
+        t = 20.0 + offset
+        while probe.filter({"app": "Cemu", "title": "paused"}, True, t)["title"] != "paused":
+            t += 1.0
+        assert t - 20.0 <= 10.0 + 1.0
