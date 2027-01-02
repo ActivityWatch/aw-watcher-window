@@ -231,6 +231,50 @@ struct MacOSStateTests {
       !excludes("\u{645}\u{6cc}\u{62e}", "\u{645}\u{6cc}\u{200c}\u{62e}"),
       "joiners change how the letters around them look"
     )
+
+    func definition(window: [String], tab: [String], windowClass: String = "window") -> String {
+      func properties(_ names: [String]) -> String {
+        return names.map { "<property name=\"\($0)\" code=\"xxxx\" type=\"text\"/>" }.joined()
+      }
+      return """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
+        <dictionary title="Test"><suite name="Test" code="test">
+        <class name="\(windowClass)" code="cwin">\(properties(window))</class>
+        <class name="tab" code="ttab">\(properties(tab))</class>
+        </suite></dictionary>
+        """
+    }
+    let browser = definition(window: ["name", "active tab", "mode"], tab: ["URL", "title"])
+    for (text, expected, what) in [
+      (browser, true, "a browser with Chrome's definition"),
+      (definition(window: ["mode", "active tab"], tab: ["name", "URL"]), true, "a tab whose title is called name"),
+      (definition(window: ["name", "active tab"], tab: ["URL", "title"]), false, "a browser that can't tell private windows"),
+      (definition(window: ["name", "mode"], tab: ["URL", "title"]), false, "an app without an active tab"),
+      (definition(window: ["mode", "active tab"], tab: ["title"]), false, "a terminal whose tabs have no URL"),
+      (definition(window: ["mode", "active tab"], tab: ["URL"], windowClass: "panel"), false, "properties of another class"),
+      ("<dictionary><class name=\"window\">", false, "a broken definition"),
+      ("", false, "an empty definition"),
+    ] {
+      expect(definesChromeScripting(Data(text.utf8)) == expected, "\(what) must \(expected ? "" : "not ")be read like Chrome")
+    }
+
+    let app = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).app")
+    defer { try? FileManager.default.removeItem(at: app) }
+    let resources = app.appendingPathComponent("Contents/Resources")
+    try! FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
+    func writeInfo(_ info: NSDictionary) {
+      try! info.write(to: app.appendingPathComponent("Contents/Info.plist"))
+    }
+    expect(!hasChromeScripting(appURL: app), "an app without an Info.plist must not match")
+    // Web apps installed from Chrome say they are scriptable, but have no definition
+    writeInfo(["NSAppleScriptEnabled": true])
+    expect(!hasChromeScripting(appURL: app), "an app without a definition must not match")
+    writeInfo(["NSAppleScriptEnabled": true, "OSAScriptingDefinition": "browser.sdef"])
+    expect(!hasChromeScripting(appURL: app), "an app whose definition is missing must not match")
+    try! Data(browser.utf8).write(to: resources.appendingPathComponent("browser.sdef"))
+    expect(hasChromeScripting(appURL: app), "the definition an update brought must be seen")
+
     for (computer, escaped) in [
       ("Annas-Mac.local", "Annas-Mac.local"), ("Test Mac", "Test%20Mac"), ("Mac #2", "Mac%20%232"),
       ("Anna\u{2019}s Mac", "Anna%E2%80%99s%20Mac"), ("What? Mac", "What%3F%20Mac"), ("50%25", "50%2525"),

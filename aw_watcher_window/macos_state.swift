@@ -67,6 +67,35 @@ func browserHeartbeatAfterContextFailure(app: String) -> BrowserFallbackHeartbea
   return BrowserFallbackHeartbeat(app: app, title: "", url: nil)
 }
 
+/// Whether a scripting definition (sdef) has what the watcher reads from Chrome: the mode
+/// of a window, its active tab and that tab's URL. Chromium browsers ship Chrome's
+/// definition, Arc its own with the same names. A tab's title is not required, because
+/// Chromium renamed it to "name".
+func definesChromeScripting(_ definition: Data) -> Bool {
+  guard let document = try? XMLDocument(data: definition, options: .nodeLoadExternalEntitiesNever) else {
+    return false
+  }
+  func defines(_ className: String, with properties: [String]) -> Bool {
+    let conditions = properties.map { "[property/@name='\($0)']" }.joined()
+    let classes = try? document.nodes(forXPath: "//class[@name='\(className)']\(conditions)")
+    return classes?.isEmpty == false
+  }
+  return defines("window", with: ["mode", "active tab"]) && defines("tab", with: ["URL"])
+}
+
+/// Whether the app at this URL can be asked for its tabs the way Chrome can. Only reads
+/// files: asking the app itself would show the user a permission prompt.
+func hasChromeScripting(appURL: URL) -> Bool {
+  // Not through Bundle, which goes on answering for the old version after an update
+  let contents = appURL.appendingPathComponent("Contents")
+  guard let info = NSDictionary(contentsOf: contents.appendingPathComponent("Info.plist")),
+        let name = info["OSAScriptingDefinition"] as? String,
+        let definition = try? Data(contentsOf: contents.appendingPathComponent("Resources/\(name)")) else {
+    return false
+  }
+  return definesChromeScripting(definition)
+}
+
 /// Resizing a window fires a burst of sub-second heartbeats with the same
 /// data; those are throttled. A heartbeat whose app, title or URL changed is
 /// never throttled: dropping it would credit the new window to the previous

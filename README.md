@@ -77,7 +77,7 @@ replacement = ""
 app         = "firefox"
 ```
 
-**Private windows in Chrome:** on Windows and Linux, their titles look like those of normal windows, so no rule can match them (`incognito` matches only the empty new tab). Open them with a fixed name instead: `chrome --incognito --window-name="Private window"`. Only that name is recorded then, not the page titles. On macOS the default watcher recognizes them by itself.
+**Private windows in Chrome:** on Windows and Linux, their titles look like those of normal windows, so no rule can match them (`incognito` matches only the empty new tab). Open them with a fixed name instead: `chrome --incognito --window-name="Private window"`. Only that name is recorded then, not the page titles. On macOS the default watcher recognizes them by itself, in Chrome and in every browser that can be scripted like it (such as Edge, Brave, Arc, Vivaldi and Opera). macOS asks once per browser whether ActivityWatch may control it. If you don't allow it, only the browser's name is recorded, without titles and URLs.
 
 Rule fields:
 - `pattern` — Python `re` regex (case-insensitive flag supported via `(?i)`)

@@ -58,13 +58,21 @@ class TestIsBrowser(unittest.TestCase):
         # The macOS helper extracts URLs for these apps; if the research filter
         # does not treat them as browsers, their pages are never classified.
         swift = (Path(__file__).parents[1] / "aw_watcher_window" / "macos.swift").read_text()
-        for name in ("CHROME_BROWSERS", "FIREFOX_BROWSERS"):
-            match = re.search(
-                rf"let\s+{name}\s*=\s*\[(?P<entries>.*?)\]", swift, re.DOTALL
-            )
-            self.assertIsNotNone(match, name)
-            for app in re.findall(r'"([^"]+)"', match.group("entries")):
-                self.assertTrue(is_browser(app), f"{name} entry {app!r}")
+        match = re.search(r"let\s+FIREFOX_BROWSERS\s*=\s*\[(?P<entries>.*?)\]", swift, re.DOTALL)
+        self.assertIsNotNone(match)
+        # Browsers scripted like Chrome are detected, so the helper has no list of them
+        chrome_like = (
+            "Google Chrome",
+            "Google Chrome Canary",
+            "Chromium",
+            "Brave Browser",
+            "Microsoft Edge",
+            "Arc",
+            "Vivaldi",
+            "Opera",
+        )
+        for app in (*chrome_like, *re.findall(r'"([^"]+)"', match.group("entries"))):
+            self.assertTrue(is_browser(app), app)
 
 
 class TestClassifyTitle(unittest.TestCase):
